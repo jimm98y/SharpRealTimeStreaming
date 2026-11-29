@@ -203,9 +203,17 @@ namespace SharpRTSPServer.Tests
                 .Where(line => line != null && line.Contains("has gone away"))
                 .ToArray();
 
+            // Said when a teardown stopped waiting for a writer and took the ports regardless, which
+            // is the one way the transport can be taken from underneath a write in progress.
+            var gaveUpWaiting = logs.Lines
+                .Where(line => line != null && line.Contains("handing its UDP ports back regardless"))
+                .ToArray();
+
             Assert.IsEmpty(failed,
                 $"{failed.Length} write(s) failed on sessions that were torn down in an orderly way:" +
-                Environment.NewLine + string.Join(Environment.NewLine, failed.Take(5)));
+                Environment.NewLine + string.Join(Environment.NewLine, failed.Take(5)) +
+                Environment.NewLine + $"{gaveUpWaiting.Length} teardown(s) stopped waiting for the writer:" +
+                Environment.NewLine + string.Join(Environment.NewLine, gaveUpWaiting.Take(5)));
         }
 
         [TestMethod]

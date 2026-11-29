@@ -29,11 +29,11 @@ namespace SharpRTSPServer.Tests
     internal static class TestPorts
     {
         /// <summary>
-        /// Where RTSP ports for tests are taken from.
+        /// Where RTSP ports for tests are taken from: a slice of its own for each target framework.
         /// </summary>
         /// <remarks>
         /// <para>
-        /// Above everything the tests reserve for themselves. RTP ranges, multicast ranges and the
+        /// Below everything the tests reserve for themselves. RTP ranges, multicast ranges and the
         /// client ports named in SETUP requests all sit in fixed bands between forty and fifty eight
         /// thousand, because a test asserting which port was allocated has to know where to look.
         /// </para>
@@ -43,10 +43,29 @@ namespace SharpRTSPServer.Tests
         /// that test then finds its port taken by a server doing nothing wrong. It also hands them
         /// out in runs, so filtering its answers means rejecting fifty in a row and giving up.
         /// </para>
+        /// <para>
+        /// Below the ports the operating system gives out by itself, too - from 49152 on Windows and
+        /// macOS, 32768 on Linux - which is where the band used to be, between 60000 and 65000. Every
+        /// connection a test makes takes one of those for its own end, so a port found free could be
+        /// taken by somebody's connection before the server got to bind it, and the test failed with
+        /// the address already in use.
+        /// </para>
+        /// <para>
+        /// And a slice for each framework, because <c>dotnet test</c> runs the three side by side in
+        /// processes of their own. <see cref="Issued"/> keeps the tests of one process off each
+        /// other's ports, and knows nothing of the others: two of them could both find a port free
+        /// and both bind it, and the second failed.
+        /// </para>
         /// </remarks>
-        private const int FirstPort = 60000;
+#if NETFRAMEWORK
+        private const int FirstPort = 20000;
+#elif NET11_0_OR_GREATER
+        private const int FirstPort = 28000;
+#else
+        private const int FirstPort = 24000;
+#endif
 
-        private const int LastPort = 65000;
+        private const int LastPort = FirstPort + 4000;
 
         /// <summary>
         /// Ports handed out already, so that two tests running side by side never get the same one.
@@ -60,7 +79,7 @@ namespace SharpRTSPServer.Tests
         private static int _next = -1;
 
         /// <summary>
-        /// Finds a free loopback port for a server under test to bind.
+        /// Finds a free port for a server under test to bind.
         /// </summary>
         /// <remarks>
         /// Walks the band rather than picking at random, so a run cannot keep landing on ports it has
@@ -101,16 +120,31 @@ namespace SharpRTSPServer.Tests
             }
 
             throw new InvalidOperationException(
-                $"No free loopback port between {FirstPort} and {LastPort}. There are probably " +
+                $"No free port between {FirstPort} and {LastPort}. There are probably " +
                 "thousands of ports in TIME_WAIT from an earlier run; they clear on their own.");
         }
 
         /// <summary>
         /// Whether the port can actually be bound, rather than merely being unclaimed here.
         /// </summary>
+        /// <remarks>
+        /// Bound the way the server binds it, every address of both families at once. Checking the
+        /// loopback address alone passed a port something held on another address, which the
+        /// server's bind then found taken.
+        /// </remarks>
         private static bool CanBeBound(int port)
         {
-            var check = new TcpListener(IPAddress.Loopback, port);
+            TcpListener check;
+
+            if (Socket.OSSupportsIPv6)
+            {
+                check = new TcpListener(IPAddress.IPv6Any, port);
+                check.Server.DualMode = true;
+            }
+            else
+            {
+                check = new TcpListener(IPAddress.Any, port);
+            }
 
             try
             {
