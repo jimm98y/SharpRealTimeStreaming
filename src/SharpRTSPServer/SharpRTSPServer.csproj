@@ -6,13 +6,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="SharpSRTP" Version="0.6.0" />
-  </ItemGroup>
-
-  <ItemGroup>
     <ProjectReference Include="..\SharpRTCP\SharpRTCP.csproj" />
     <!-- the SharpRTSP checkout next to this one, of its changes not yet published -->
     <ProjectReference Include="..\..\..\SharpRTSP\RTSP\RTSP.csproj" />
+    <!-- the SharpSRTP checkout next to this one, of its AES-CM and HMAC-SHA1 of the processor's instructions not yet published -->
+    <ProjectReference Include="..\..\..\SharpSRTP\src\SharpSRTP\SharpSRTP.csproj" />
   </ItemGroup>
 	
 	<ItemGroup>
