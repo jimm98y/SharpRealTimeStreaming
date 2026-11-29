@@ -3535,6 +3535,7 @@ namespace SharpRTSPServer
             foreach (var r in rtpPackets)
             {
                 var rtpPacket = r;
+                var context = stream.Context;
 
                 if (preserveSourceHeaders)
                 {
@@ -3542,37 +3543,41 @@ namespace SharpRTSPServer
                     // later PLAY and anything else reading it reports what actually went out.
                     stream.SequenceNumber = (ushort)(RTPPacketUtil.ReadSequenceNumber(rtpPacket.Span) + 1);
                 }
-                else
+
+                // Stamped and protected in a copy of this connection's own, not in what was handed in.
+                // One frame is shared by every connection watching the stream, and the sequence number,
+                // the SSRC and the keys are this connection's - writing them into the shared bytes
+                // meant each client stamping over the others, and whichever won was what they all
+                // received. One copy, of room enough for the protection, stamped and then protected
+                // where it is: a copy to stamp and another to protect meant each packet was copied
+                // twice for each client of an encrypted stream, which is every client of WebRTC.
+                // Pooled, as this is per packet and per client, and collecting garbage of it lands on
+                // these same writer threads.
+                byte[] own = null;
+                if (!preserveSourceHeaders || context != null)
                 {
-                    // Stamped into a copy, not into what was handed in. One frame is shared by every
-                    // connection watching the stream, and the sequence number and SSRC below are
-                    // this connection's - writing them into the shared bytes meant each client
-                    // stamping over the others, and whichever won was what they all received.
-                    byte[] stamped = ArrayPool<byte>.Shared.Rent(rtpPacket.Length);
-                    rented.Add(stamped);
+                    int length = rtpPacket.Length;
+                    own = ArrayPool<byte>.Shared.Rent(
+                        context != null ? context.CalculateRequiredSrtpPayloadLength(length) : length);
+                    rented.Add(own);
 
-                    rtpPacket.CopyTo(stamped);
-                    rtpPacket = stamped.AsMemory(0, rtpPacket.Length);
+                    rtpPacket.CopyTo(own);
+                    rtpPacket = own.AsMemory(0, length);
 
-                    // Add the specific data for each transmission
-                    RTPPacketUtil.WriteSequenceNumber(rtpPacket.Span, stream.SequenceNumber);
-                    stream.SequenceNumber++;
+                    if (!preserveSourceHeaders)
+                    {
+                        // Add the specific data for each transmission
+                        RTPPacketUtil.WriteSequenceNumber(rtpPacket.Span, stream.SequenceNumber);
+                        stream.SequenceNumber++;
 
-                    // Add the specific SSRC for each transmission
-                    RTPPacketUtil.WriteSSRC(rtpPacket.Span, stream.SSRC);
+                        // Add the specific SSRC for each transmission
+                        RTPPacketUtil.WriteSSRC(rtpPacket.Span, stream.SSRC);
+                    }
                 }
 
-                if (stream.Context != null)
+                if (context != null)
                 {
-                    // Pooled, like the stamping above. This is per packet and per client, so on an
-                    // encrypted stream with an audience it was the largest single source of garbage
-                    // on the send path - and collecting it lands on these same writer threads.
-                    int required = stream.Context.CalculateRequiredSrtpPayloadLength(rtpPacket.Length);
-                    byte[] rtp = ArrayPool<byte>.Shared.Rent(required);
-                    rented.Add(rtp);
-
-                    rtpPacket.CopyTo(rtp);
-                    int ret = stream.Context.ProtectRtp(rtp, rtpPacket.Length, out var len);
+                    int ret = context.ProtectRtp(own, rtpPacket.Length, out var len);
 
                     if (ret != 0)
                     {
@@ -3587,7 +3592,7 @@ namespace SharpRTSPServer
                         return false;
                     }
 
-                    rtpPacket = rtp.AsMemory().Slice(0, len);
+                    rtpPacket = own.AsMemory(0, len);
                 }
 
                 //Debug.Assert(connection.Streams[streamType].RtpChannel != null, "If connection.Streams[streamType].RtpChannel is null here the program did not handle well connection problem");
