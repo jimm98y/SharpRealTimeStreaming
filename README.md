@@ -209,7 +209,15 @@ stream source's `SharedSrtpKey`, so every member is handed the one key the group
 
 ### Limits and access control
 
-`MaxConnections` caps how many clients the server will hold at once (100 by default, `0` disables the limit). Connections that go quiet for longer than the 60 second RTSP timeout are dropped and their sockets released. RTSPServerApp takes it from `RTSPServerApp:MaxConnections` of its `appsettings.json`.
+`MaxConnections` caps how many clients the server will hold at once (100 by default, `0` disables the limit). RTSPServerApp takes it from `RTSPServerApp:MaxConnections` of its `appsettings.json`.
+
+Connections that go quiet for longer than `SessionTimeout` are dropped and their sockets released. It is 60 seconds by default, the value RFC 2326 gives a session, and any RTSP request or RTCP receiver report from the client counts as a sign of life. The server tells the client the value as the `timeout` of the `Session` header of its SETUP response. Raise it for NVRs, hardware decoders and other clients that send their keepalives less often than once a minute:
+
+```cs
+server.SessionTimeout = TimeSpan.FromMinutes(5);
+```
+
+`Timeout.InfiniteTimeSpan` or `TimeSpan.Zero` turns the timeout off: connections are then dropped only once their socket is closed or fails, so a client that vanishes without closing it holds its connection and UDP ports until the server stops - prefer a long timeout to none. RTSPServerApp takes it, in seconds, from `RTSPServerApp:SessionTimeoutSeconds` (`0` for none).
 
 The server challenges clients with **Digest** access authentication by default. Basic is available for clients and hardware decoders that cannot do Digest, but it is off unless you ask for it:
 

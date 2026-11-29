@@ -64,8 +64,6 @@ namespace SharpRTSPServer
         /// </summary>
         public const int DYNAMIC_PAYLOAD_TYPE = 96;  // Dynamic payload type base
 
-        private const int RTSP_TIMEOUT = 60;         // 60 seconds
-
         /// <summary>
         /// SDP lines are CRLF terminated per RFC 4566.
         /// </summary>
@@ -185,6 +183,12 @@ namespace SharpRTSPServer
         /// Default value of <see cref="HandshakeTimeout"/>.
         /// </summary>
         public static readonly TimeSpan DEFAULT_HANDSHAKE_TIMEOUT = TimeSpan.FromSeconds(5);
+
+        /// <summary>
+        /// Default value of <see cref="SessionTimeout"/>: the 60 seconds RFC 2326 12.37 gives a
+        /// session whose server names no timeout.
+        /// </summary>
+        public static readonly TimeSpan DEFAULT_SESSION_TIMEOUT = TimeSpan.FromSeconds(60);
 
         /// <summary>
         /// Default value of <see cref="NonceLifetime"/>.
@@ -492,6 +496,35 @@ namespace SharpRTSPServer
         /// </para>
         /// </remarks>
         public TimeSpan NonceLifetime { get; set; } = DEFAULT_NONCE_LIFETIME;
+
+        /// <summary>
+        /// How long a connection may go without a sign of life from its client before the server
+        /// drops it. <see cref="DEFAULT_SESSION_TIMEOUT"/> by default.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Any RTSP request counts as a sign of life, and so does the client's RTCP - a receiver
+        /// report over UDP or over the interleaved connection. The value is told to the client as
+        /// the <c>timeout</c> of the Session header of the SETUP response (RFC 2326 12.37), rounded
+        /// up to whole seconds, so that a client that paces its keepalives by it paces them by this.
+        /// </para>
+        /// <para>
+        /// Raise it for clients - some NVRs and hardware decoders - that send their keepalives less
+        /// often than once a minute and have their stream dropped each time. Set it to
+        /// <see cref="Timeout.InfiniteTimeSpan"/> or <see cref="TimeSpan.Zero"/> for no timeout at
+        /// all: connections are then dropped only once their socket is closed or fails, and a
+        /// client that vanishes without either - a pulled cable, over UDP - holds its connection
+        /// and its UDP ports until the server stops, so prefer a long timeout to none. With none,
+        /// the Session header names no timeout, and a client takes that for 60 seconds and keeps
+        /// sending its keepalives, which does no harm.
+        /// </para>
+        /// <para>
+        /// Idle connections are looked for every ten seconds, so a connection is dropped up to that
+        /// long after its timeout. May be changed while the server runs: sessions already set up
+        /// were told the old value, and are held to the new one.
+        /// </para>
+        /// </remarks>
+        public TimeSpan SessionTimeout { get; set; } = DEFAULT_SESSION_TIMEOUT;
 
         /// <summary>
         /// How long a newly accepted connection has to finish its handshake before it is dropped.
@@ -2310,7 +2343,7 @@ namespace SharpRTSPServer
                 };
                 // the client's RTCP over the connection - its receiver reports, of each few seconds - a keepalive, as of UDP
                 //  (RFC 2326 12.37): of its RTSP requests alone, of a client sending them late of a host busy, its session
-                //  was dropped at RTSP_TIMEOUT while it was receiving
+                //  was dropped at the session timeout while it was receiving
                 tcpTransport.ControlReceived += (localSender, localE) =>
                 {
                     using (localE.Data)
@@ -2560,7 +2593,12 @@ namespace SharpRTSPServer
                 RtspResponse setupResponse = setupMessage.CreateResponse();
                 setupResponse.Headers[RtspHeaderNames.Transport] = transportReply.ToString();
                 setupResponse.Session = copyOfSessionId;
-                setupResponse.Timeout = RTSP_TIMEOUT;
+                // of no timeout, none named: the client takes that for 60 seconds and keeps its keepalives coming
+                TimeSpan sessionTimeout = SessionTimeout;
+                if (sessionTimeout > TimeSpan.Zero)
+                {
+                    setupResponse.Timeout = (int)Math.Min(int.MaxValue, Math.Ceiling(sessionTimeout.TotalSeconds));
+                }
                 listener.SendMessage(setupResponse);
             }
             else
@@ -4480,7 +4518,8 @@ namespace SharpRTSPServer
         }
 
         /// <summary>
-        /// Removes every connection that has not been heard from within <see cref="RTSP_TIMEOUT"/>.
+        /// Removes every connection whose socket has gone, and every one that has not been heard
+        /// from within <see cref="SessionTimeout"/>.
         /// </summary>
         /// <remarks>
         /// The caller must hold the connection list lock, and must pass whatever this collects to
@@ -4491,7 +4530,10 @@ namespace SharpRTSPServer
         /// </remarks>
         private void ReapIdleConnections(List<PendingTeardown> pending)
         {
-            DateTime timeOut = DateTime.UtcNow.AddSeconds(-RTSP_TIMEOUT);
+            // of zero or less (Timeout.InfiniteTimeSpan), no timeout: only the closed are removed
+            TimeSpan sessionTimeout = SessionTimeout;
+            bool timesOut = sessionTimeout > TimeSpan.Zero;
+            DateTime now = DateTime.UtcNow;
 
             // Convert to Array to allow us to delete from the connection list while iterating
             foreach (RTSPConnection connection in _connectionList.ToArray())
@@ -4506,7 +4548,8 @@ namespace SharpRTSPServer
                     continue;
                 }
 
-                if (timeOut > connection.TimeSinceLastRtspKeepAlive)
+                // of the time gone by, not of a moment back from now: a timeout of years is not a date before all dates
+                if (timesOut && now - connection.TimeSinceLastRtspKeepAlive > sessionTimeout)
                 {
                     _logger.LogDebug("Removing session {sessionId} due to TIMEOUT", connection.SessionId);
                     DetachSession(connection, pending);

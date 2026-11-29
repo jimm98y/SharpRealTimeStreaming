@@ -279,6 +279,9 @@ internal class RTSPServerWorker : BackgroundService
         // of none set, the library's default (RTSPServer.DEFAULT_MAX_CONNECTIONS, 100); of 0, no limit
         if (int.TryParse(_configuration["RTSPServerApp:MaxConnections"], out int maxConnections))
             _server.MaxConnections = maxConnections;
+        // seconds without a sign of life before a client is dropped; of none set, the library's default (60); of 0 or less, never
+        if (double.TryParse(_configuration["RTSPServerApp:SessionTimeoutSeconds"], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sessionTimeoutSeconds))
+            _server.SessionTimeout = sessionTimeoutSeconds > 0 ? TimeSpan.FromSeconds(sessionTimeoutSeconds) : System.Threading.Timeout.InfiniteTimeSpan;
         List<MediaFileReader> mediaFileReaders = new List<MediaFileReader>();
 
 
