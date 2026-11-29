@@ -64,8 +64,6 @@ namespace SharpRTSPServer
         /// </summary>
         public const int DYNAMIC_PAYLOAD_TYPE = 96;  // Dynamic payload type base
 
-        private const int RTSP_TIMEOUT = 60;         // 60 seconds
-
         /// <summary>
         /// SDP lines are CRLF terminated per RFC 4566.
         /// </summary>
@@ -185,6 +183,12 @@ namespace SharpRTSPServer
         /// Default value of <see cref="HandshakeTimeout"/>.
         /// </summary>
         public static readonly TimeSpan DEFAULT_HANDSHAKE_TIMEOUT = TimeSpan.FromSeconds(5);
+
+        /// <summary>
+        /// Default value of <see cref="SessionTimeout"/>: the 60 seconds RFC 2326 12.37 gives a
+        /// session whose server names no timeout.
+        /// </summary>
+        public static readonly TimeSpan DEFAULT_SESSION_TIMEOUT = TimeSpan.FromSeconds(60);
 
         /// <summary>
         /// Default value of <see cref="NonceLifetime"/>.
@@ -492,6 +496,35 @@ namespace SharpRTSPServer
         /// </para>
         /// </remarks>
         public TimeSpan NonceLifetime { get; set; } = DEFAULT_NONCE_LIFETIME;
+
+        /// <summary>
+        /// How long a connection may go without a sign of life from its client before the server
+        /// drops it. <see cref="DEFAULT_SESSION_TIMEOUT"/> by default.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Any RTSP request counts as a sign of life, and so does the client's RTCP - a receiver
+        /// report over UDP or over the interleaved connection. The value is told to the client as
+        /// the <c>timeout</c> of the Session header of the SETUP response (RFC 2326 12.37), rounded
+        /// up to whole seconds, so that a client that paces its keepalives by it paces them by this.
+        /// </para>
+        /// <para>
+        /// Raise it for clients - some NVRs and hardware decoders - that send their keepalives less
+        /// often than once a minute and have their stream dropped each time. Set it to
+        /// <see cref="Timeout.InfiniteTimeSpan"/> or <see cref="TimeSpan.Zero"/> for no timeout at
+        /// all: connections are then dropped only once their socket is closed or fails, and a
+        /// client that vanishes without either - a pulled cable, over UDP - holds its connection
+        /// and its UDP ports until the server stops, so prefer a long timeout to none. With none,
+        /// the Session header names no timeout, and a client takes that for 60 seconds and keeps
+        /// sending its keepalives, which does no harm.
+        /// </para>
+        /// <para>
+        /// Idle connections are looked for every ten seconds, so a connection is dropped up to that
+        /// long after its timeout. May be changed while the server runs: sessions already set up
+        /// were told the old value, and are held to the new one.
+        /// </para>
+        /// </remarks>
+        public TimeSpan SessionTimeout { get; set; } = DEFAULT_SESSION_TIMEOUT;
 
         /// <summary>
         /// How long a newly accepted connection has to finish its handshake before it is dropped.
@@ -1345,7 +1378,7 @@ namespace SharpRTSPServer
             _logger.LogDebug("Connection from {remoteEndPoint}", rtspSocket.RemoteEndPoint);
 
             RtspListener newListener = new RtspListener(rtspSocket, _loggerFactory.CreateLogger<RtspListener>());
-            newListener.MessageReceived += RTSPMessageReceived;
+            newListener.MessageReceivedAsync = RTSPMessageReceivedAsync;
 
             // Built before the lock is taken. The accept loop is single threaded, so every moment
             // spent holding this lock is a moment the next connection waits to be counted - and the
@@ -1421,7 +1454,7 @@ namespace SharpRTSPServer
             {
                 _logger.LogWarning("Refusing connection from {remoteEndPoint}, the limit of {maxConnections} connections is reached",
                     rtspSocket.RemoteEndPoint, MaxConnections);
-                newListener.MessageReceived -= RTSPMessageReceived;
+                newListener.MessageReceivedAsync = null;
                 newListener.Dispose();
                 return null;
             }
@@ -1611,17 +1644,27 @@ namespace SharpRTSPServer
             stopping?.Dispose();
         }
 
-        private void RTSPMessageReceived(object sender, RtspChunkEventArgs e)
+        /// <summary>
+        /// Handles one request from a connection. The listener reads that connection's next request
+        /// only once what this returns has completed.
+        /// </summary>
+        /// <remarks>
+        /// Completes at once for every request but a failed authentication the throttle holds back,
+        /// which completes once the held reply has gone. That waits on a timer rather than on a
+        /// thread: this runs on the thread pool, and a sleep here held a pool thread for each guess
+        /// being held, so a client guessing on many connections at once starved every other
+        /// client's requests of the threads they are handled on.
+        /// </remarks>
+        private ValueTask RTSPMessageReceivedAsync(RtspListener listener, RtspChunkEventArgs e)
         {
-            // Cast the 'sender' and 'e' into the RTSP Listener (the Socket) and the RTSP Message
-            RtspListener listener = sender as RtspListener ?? throw new ArgumentException("Invalid sender", nameof(sender));
+            Task held = null;
 
             // Anything that escapes here is swallowed by the listener, which then closes the socket
             // and leaves the client waiting without a reply. Answer with a 500 instead so the failure
             // is visible on both ends.
             try
             {
-                HandleRtspRequest(listener, sender, e);
+                HandleRtspRequest(listener, listener, e, ref held);
             }
             catch (IOException ex)
             {
@@ -1633,6 +1676,8 @@ namespace SharpRTSPServer
                 _logger.LogError(ex, "Error handling an RTSP request from {remoteEndPoint}", listener.RemoteEndPoint);
                 TrySendInternalServerError(listener, e.Message as RtspRequest);
             }
+
+            return held == null ? default : new ValueTask(held);
         }
 
         /// <summary>
@@ -1677,7 +1722,14 @@ namespace SharpRTSPServer
             }
         }
 
-        private void HandleRtspRequest(RtspListener listener, object sender, RtspChunkEventArgs e)
+        /// <param name="listener">The connection the request came in on.</param>
+        /// <param name="sender">What raised the request, passed on to <see cref="ReceivedRtspMessage"/>.</param>
+        /// <param name="e">The request.</param>
+        /// <param name="held">
+        /// Set to the reply still to be sent when the request is a failed authentication the
+        /// throttle holds back; the connection's next request waits for it. Left alone otherwise.
+        /// </param>
+        private void HandleRtspRequest(RtspListener listener, object sender, RtspChunkEventArgs e, ref Task held)
         {
 
             if (!(e.Message is RtspRequest message))
@@ -1733,41 +1785,16 @@ namespace SharpRTSPServer
                         if (!staleNonce)
                         {
                             _authenticationThrottle.Failed(throttleKey);
-                            DelayFailedAuthentication(throttleKey);
-                        }
 
-                        RtspResponse authorizationResponse = message.CreateResponse();
-                        authorizationResponse.AddHeader("WWW-Authenticate: " + challenge
-                            + (staleNonce ? ", stale=\"true\"" : string.Empty));
-                        authorizationResponse.ReturnCode = 401;
-                        listener.SendMessage(authorizationResponse);
-
-                        if (staleNonce)
-                        {
-                            // The connection stays: tearing it down would end a session the client is
-                            // entitled to continue, and it is what the client sees as the server
-                            // hanging up on it mid stream.
-                            _logger.LogDebug("Challenging {remoteEndPoint} again, its nonce has expired", listener.RemoteEndPoint);
-                            return;
-                        }
-
-                        // Taken off the books properly rather than just dropped from the list. A
-                        // connection that had already started playing is also in the stream source's
-                        // list and owns UDP sockets; leaving those behind kept it streaming to nobody,
-                        // invisible to both the idle sweep and the connection limit.
-                        var unauthorized = new List<PendingTeardown>();
-
-                        lock (_connectionList)
-                        {
-                            foreach (var staleConnection in _connectionList.Where(c => c.Listener == listener).ToArray())
+                            TimeSpan delay = _authenticationThrottle.DelayFor(throttleKey);
+                            if (delay > TimeSpan.Zero)
                             {
-                                DetachSession(staleConnection, unauthorized);
+                                held = RejectAuthenticationAfterAsync(delay, throttleKey, listener, message, challenge);
+                                return;
                             }
                         }
 
-                        FinishTeardowns(unauthorized);
-
-                        listener.Dispose();
+                        RejectAuthentication(listener, message, challenge, staleNonce);
                         return;
                     }
                 }
@@ -2082,31 +2109,105 @@ namespace SharpRTSPServer
         }
 
         /// <summary>
-        /// Holds a failed attempt for as long as the throttle says, before it is answered.
+        /// Holds a failed attempt for as long as the throttle says, then answers it.
         /// </summary>
         /// <remarks>
-        /// On the connection's own receive thread, so it delays this client and nothing else. That
-        /// is the whole mechanism: the cost of a guess is paid by whoever is guessing.
+        /// <para>
+        /// The connection reads nothing more until this completes, so it delays this client and
+        /// nothing else. That is the whole mechanism: the cost of a guess is paid by whoever is
+        /// guessing, and a client cannot get round it by sending its next guess without waiting for
+        /// the answer to the last.
+        /// </para>
+        /// <para>
+        /// A timer, not a sleep. The handler runs on the thread pool, and a sleep held a pool thread
+        /// for every guess being held: a client guessing on many connections at once - up to
+        /// <see cref="MaxConnections"/> of them - starved every other client's requests of the
+        /// threads they are handled on, and the whole server stopped answering.
+        /// </para>
         /// </remarks>
-        private void DelayFailedAuthentication(string throttleKey)
+        private async Task RejectAuthenticationAfterAsync(TimeSpan delay, string throttleKey, RtspListener listener,
+            RtspRequest message, string challenge)
         {
-            TimeSpan delay = _authenticationThrottle.DelayFor(throttleKey);
-
-            if (delay <= TimeSpan.Zero)
-            {
-                return;
-            }
-
             _logger.LogDebug("Holding a failed authentication from {address} for {delay}", throttleKey, delay);
 
             try
             {
-                Thread.Sleep(delay);
+                CancellationToken stopping;
+                try
+                {
+                    stopping = _stopping?.Token ?? CancellationToken.None;
+                }
+                catch (ObjectDisposedException)
+                {
+                    stopping = new CancellationToken(true);
+                }
+
+                try
+                {
+                    await Task.Delay(delay, stopping).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // The server is going away, which is a fine reason to stop waiting. Its
+                    // connections are being closed, this one with them, so there is no one to
+                    // answer: the guess goes unanswered rather than early.
+                    listener.Dispose();
+                    return;
+                }
+
+                RejectAuthentication(listener, message, challenge, staleNonce: false);
             }
-            catch (ThreadInterruptedException)
+            catch (IOException ex)
             {
-                // the server is going away, which is a fine reason to stop waiting
+                _logger.LogDebug(ex, "The client {address} left before its failed authentication was answered", throttleKey);
             }
+            catch (Exception ex)
+            {
+                // Nothing is to come out of here. The listener ends the connection on a task that
+                // fails, and this is the end the connection is already heading for.
+                _logger.LogError(ex, "Error answering a failed authentication from {address}", throttleKey);
+                listener.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Answers a request whose authentication failed: a fresh challenge, and for anything but a
+        /// stale nonce, the end of the connection.
+        /// </summary>
+        private void RejectAuthentication(RtspListener listener, RtspRequest message, string challenge, bool staleNonce)
+        {
+            RtspResponse authorizationResponse = message.CreateResponse();
+            authorizationResponse.AddHeader("WWW-Authenticate: " + challenge
+                + (staleNonce ? ", stale=\"true\"" : string.Empty));
+            authorizationResponse.ReturnCode = 401;
+            listener.SendMessage(authorizationResponse);
+
+            if (staleNonce)
+            {
+                // The connection stays: tearing it down would end a session the client is
+                // entitled to continue, and it is what the client sees as the server
+                // hanging up on it mid stream.
+                _logger.LogDebug("Challenging {remoteEndPoint} again, its nonce has expired", listener.RemoteEndPoint);
+                return;
+            }
+
+            // Taken off the books properly rather than just dropped from the list. A
+            // connection that had already started playing is also in the stream source's
+            // list and owns UDP sockets; leaving those behind kept it streaming to nobody,
+            // invisible to both the idle sweep and the connection limit.
+            var unauthorized = new List<PendingTeardown>();
+
+            lock (_connectionList)
+            {
+                foreach (var staleConnection in _connectionList.Where(c => c.Listener == listener).ToArray())
+                {
+                    DetachSession(staleConnection, unauthorized);
+                }
+            }
+
+            FinishTeardowns(unauthorized);
+
+            listener.Dispose();
         }
 
         /// <summary>
@@ -2310,7 +2411,7 @@ namespace SharpRTSPServer
                 };
                 // the client's RTCP over the connection - its receiver reports, of each few seconds - a keepalive, as of UDP
                 //  (RFC 2326 12.37): of its RTSP requests alone, of a client sending them late of a host busy, its session
-                //  was dropped at RTSP_TIMEOUT while it was receiving
+                //  was dropped at the session timeout while it was receiving
                 tcpTransport.ControlReceived += (localSender, localE) =>
                 {
                     using (localE.Data)
@@ -2560,7 +2661,12 @@ namespace SharpRTSPServer
                 RtspResponse setupResponse = setupMessage.CreateResponse();
                 setupResponse.Headers[RtspHeaderNames.Transport] = transportReply.ToString();
                 setupResponse.Session = copyOfSessionId;
-                setupResponse.Timeout = RTSP_TIMEOUT;
+                // of no timeout, none named: the client takes that for 60 seconds and keeps its keepalives coming
+                TimeSpan sessionTimeout = SessionTimeout;
+                if (sessionTimeout > TimeSpan.Zero)
+                {
+                    setupResponse.Timeout = (int)Math.Min(int.MaxValue, Math.Ceiling(sessionTimeout.TotalSeconds));
+                }
                 listener.SendMessage(setupResponse);
             }
             else
@@ -3429,6 +3535,7 @@ namespace SharpRTSPServer
             foreach (var r in rtpPackets)
             {
                 var rtpPacket = r;
+                var context = stream.Context;
 
                 if (preserveSourceHeaders)
                 {
@@ -3436,37 +3543,41 @@ namespace SharpRTSPServer
                     // later PLAY and anything else reading it reports what actually went out.
                     stream.SequenceNumber = (ushort)(RTPPacketUtil.ReadSequenceNumber(rtpPacket.Span) + 1);
                 }
-                else
+
+                // Stamped and protected in a copy of this connection's own, not in what was handed in.
+                // One frame is shared by every connection watching the stream, and the sequence number,
+                // the SSRC and the keys are this connection's - writing them into the shared bytes
+                // meant each client stamping over the others, and whichever won was what they all
+                // received. One copy, of room enough for the protection, stamped and then protected
+                // where it is: a copy to stamp and another to protect meant each packet was copied
+                // twice for each client of an encrypted stream, which is every client of WebRTC.
+                // Pooled, as this is per packet and per client, and collecting garbage of it lands on
+                // these same writer threads.
+                byte[] own = null;
+                if (!preserveSourceHeaders || context != null)
                 {
-                    // Stamped into a copy, not into what was handed in. One frame is shared by every
-                    // connection watching the stream, and the sequence number and SSRC below are
-                    // this connection's - writing them into the shared bytes meant each client
-                    // stamping over the others, and whichever won was what they all received.
-                    byte[] stamped = ArrayPool<byte>.Shared.Rent(rtpPacket.Length);
-                    rented.Add(stamped);
+                    int length = rtpPacket.Length;
+                    own = ArrayPool<byte>.Shared.Rent(
+                        context != null ? context.CalculateRequiredSrtpPayloadLength(length) : length);
+                    rented.Add(own);
 
-                    rtpPacket.CopyTo(stamped);
-                    rtpPacket = stamped.AsMemory(0, rtpPacket.Length);
+                    rtpPacket.CopyTo(own);
+                    rtpPacket = own.AsMemory(0, length);
 
-                    // Add the specific data for each transmission
-                    RTPPacketUtil.WriteSequenceNumber(rtpPacket.Span, stream.SequenceNumber);
-                    stream.SequenceNumber++;
+                    if (!preserveSourceHeaders)
+                    {
+                        // Add the specific data for each transmission
+                        RTPPacketUtil.WriteSequenceNumber(rtpPacket.Span, stream.SequenceNumber);
+                        stream.SequenceNumber++;
 
-                    // Add the specific SSRC for each transmission
-                    RTPPacketUtil.WriteSSRC(rtpPacket.Span, stream.SSRC);
+                        // Add the specific SSRC for each transmission
+                        RTPPacketUtil.WriteSSRC(rtpPacket.Span, stream.SSRC);
+                    }
                 }
 
-                if (stream.Context != null)
+                if (context != null)
                 {
-                    // Pooled, like the stamping above. This is per packet and per client, so on an
-                    // encrypted stream with an audience it was the largest single source of garbage
-                    // on the send path - and collecting it lands on these same writer threads.
-                    int required = stream.Context.CalculateRequiredSrtpPayloadLength(rtpPacket.Length);
-                    byte[] rtp = ArrayPool<byte>.Shared.Rent(required);
-                    rented.Add(rtp);
-
-                    rtpPacket.CopyTo(rtp);
-                    int ret = stream.Context.ProtectRtp(rtp, rtpPacket.Length, out var len);
+                    int ret = context.ProtectRtp(own, rtpPacket.Length, out var len);
 
                     if (ret != 0)
                     {
@@ -3481,7 +3592,7 @@ namespace SharpRTSPServer
                         return false;
                     }
 
-                    rtpPacket = rtp.AsMemory().Slice(0, len);
+                    rtpPacket = own.AsMemory(0, len);
                 }
 
                 //Debug.Assert(connection.Streams[streamType].RtpChannel != null, "If connection.Streams[streamType].RtpChannel is null here the program did not handle well connection problem");
@@ -4480,7 +4591,8 @@ namespace SharpRTSPServer
         }
 
         /// <summary>
-        /// Removes every connection that has not been heard from within <see cref="RTSP_TIMEOUT"/>.
+        /// Removes every connection whose socket has gone, and every one that has not been heard
+        /// from within <see cref="SessionTimeout"/>.
         /// </summary>
         /// <remarks>
         /// The caller must hold the connection list lock, and must pass whatever this collects to
@@ -4491,7 +4603,10 @@ namespace SharpRTSPServer
         /// </remarks>
         private void ReapIdleConnections(List<PendingTeardown> pending)
         {
-            DateTime timeOut = DateTime.UtcNow.AddSeconds(-RTSP_TIMEOUT);
+            // of zero or less (Timeout.InfiniteTimeSpan), no timeout: only the closed are removed
+            TimeSpan sessionTimeout = SessionTimeout;
+            bool timesOut = sessionTimeout > TimeSpan.Zero;
+            DateTime now = DateTime.UtcNow;
 
             // Convert to Array to allow us to delete from the connection list while iterating
             foreach (RTSPConnection connection in _connectionList.ToArray())
@@ -4506,7 +4621,8 @@ namespace SharpRTSPServer
                     continue;
                 }
 
-                if (timeOut > connection.TimeSinceLastRtspKeepAlive)
+                // of the time gone by, not of a moment back from now: a timeout of years is not a date before all dates
+                if (timesOut && now - connection.TimeSinceLastRtspKeepAlive > sessionTimeout)
                 {
                     _logger.LogDebug("Removing session {sessionId} due to TIMEOUT", connection.SessionId);
                     DetachSession(connection, pending);

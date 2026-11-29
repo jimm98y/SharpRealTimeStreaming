@@ -7,3 +7,6 @@ SharpRTSPServer.AACFramesLayout.HeaderBeforeEach = 1 -> SharpRTSPServer.AACFrame
 SharpRTSPServer.AACFramesLayout.HeadersFirst = 0 -> SharpRTSPServer.AACFramesLayout
 SharpRTSPServer.AACTrack.FramesLayout.get -> SharpRTSPServer.AACFramesLayout
 SharpRTSPServer.AACTrack.FramesLayout.set -> void
+static readonly SharpRTSPServer.RTSPServer.DEFAULT_SESSION_TIMEOUT -> System.TimeSpan
+SharpRTSPServer.RTSPServer.SessionTimeout.get -> System.TimeSpan
+SharpRTSPServer.RTSPServer.SessionTimeout.set -> void

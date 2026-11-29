@@ -196,16 +196,47 @@ namespace SharpRTSPServer.Tests
 
             Thread.Sleep(300);
 
+            // Said when a teardown stopped waiting for a writer and took the ports regardless. The
+            // server allows that on purpose - a writer stuck in a send must not keep the ports - and
+            // a write on that session may then fail. Under this much load a send can outlast the
+            // wait, so a write failed on such a session is the server doing what it means to.
+            var gaveUpOn = new HashSet<string>(logs.Lines
+                .Select(line => SessionOf(line, "is still writing, handing its UDP ports back regardless"))
+                .Where(session => session != null));
+
             // Every one of these sessions ended with a TEARDOWN it was answered on, so there is no
-            // client here that went away - a write that failed did so because the transport was
-            // taken from underneath it.
+            // client here that went away. A write that failed on a session whose teardown did wait
+            // for the writer had its transport taken from underneath it, which is the bug.
             var failed = logs.Lines
-                .Where(line => line != null && line.Contains("has gone away"))
+                .Where(line => SessionOf(line, "at ") is string session
+                    && line.Contains("has gone away")
+                    && !gaveUpOn.Contains(session))
                 .ToArray();
 
             Assert.IsEmpty(failed,
-                $"{failed.Length} write(s) failed on sessions that were torn down in an orderly way:" +
-                Environment.NewLine + string.Join(Environment.NewLine, failed.Take(5)));
+                $"{failed.Length} write(s) failed on sessions whose teardown waited for the writer:" +
+                Environment.NewLine + string.Join(Environment.NewLine, failed.Take(5)) +
+                Environment.NewLine + $"({gaveUpOn.Count} teardown(s) stopped waiting for the writer, and their sessions are excused.)");
+        }
+
+        /// <summary>
+        /// The session a "Session {id} ..." log line is about, if the line goes on with <paramref name="after"/>.
+        /// </summary>
+        private static string SessionOf(string line, string after)
+        {
+            const string prefix = "Session ";
+            if (line == null || !line.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            int end = line.IndexOf(' ', prefix.Length);
+            if (end < 0 || string.CompareOrdinal(line, end + 1, after, 0, after.Length) != 0)
+            {
+                return null;
+            }
+
+            return line.Substring(prefix.Length, end - prefix.Length);
         }
 
         [TestMethod]
