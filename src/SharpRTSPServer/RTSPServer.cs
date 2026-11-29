@@ -1378,7 +1378,7 @@ namespace SharpRTSPServer
             _logger.LogDebug("Connection from {remoteEndPoint}", rtspSocket.RemoteEndPoint);
 
             RtspListener newListener = new RtspListener(rtspSocket, _loggerFactory.CreateLogger<RtspListener>());
-            newListener.MessageReceived += RTSPMessageReceived;
+            newListener.MessageReceivedAsync = RTSPMessageReceivedAsync;
 
             // Built before the lock is taken. The accept loop is single threaded, so every moment
             // spent holding this lock is a moment the next connection waits to be counted - and the
@@ -1454,7 +1454,7 @@ namespace SharpRTSPServer
             {
                 _logger.LogWarning("Refusing connection from {remoteEndPoint}, the limit of {maxConnections} connections is reached",
                     rtspSocket.RemoteEndPoint, MaxConnections);
-                newListener.MessageReceived -= RTSPMessageReceived;
+                newListener.MessageReceivedAsync = null;
                 newListener.Dispose();
                 return null;
             }
@@ -1644,17 +1644,27 @@ namespace SharpRTSPServer
             stopping?.Dispose();
         }
 
-        private void RTSPMessageReceived(object sender, RtspChunkEventArgs e)
+        /// <summary>
+        /// Handles one request from a connection. The listener reads that connection's next request
+        /// only once what this returns has completed.
+        /// </summary>
+        /// <remarks>
+        /// Completes at once for every request but a failed authentication the throttle holds back,
+        /// which completes once the held reply has gone. That waits on a timer rather than on a
+        /// thread: this runs on the thread pool, and a sleep here held a pool thread for each guess
+        /// being held, so a client guessing on many connections at once starved every other
+        /// client's requests of the threads they are handled on.
+        /// </remarks>
+        private ValueTask RTSPMessageReceivedAsync(RtspListener listener, RtspChunkEventArgs e)
         {
-            // Cast the 'sender' and 'e' into the RTSP Listener (the Socket) and the RTSP Message
-            RtspListener listener = sender as RtspListener ?? throw new ArgumentException("Invalid sender", nameof(sender));
+            Task held = null;
 
             // Anything that escapes here is swallowed by the listener, which then closes the socket
             // and leaves the client waiting without a reply. Answer with a 500 instead so the failure
             // is visible on both ends.
             try
             {
-                HandleRtspRequest(listener, sender, e);
+                HandleRtspRequest(listener, listener, e, ref held);
             }
             catch (IOException ex)
             {
@@ -1666,6 +1676,8 @@ namespace SharpRTSPServer
                 _logger.LogError(ex, "Error handling an RTSP request from {remoteEndPoint}", listener.RemoteEndPoint);
                 TrySendInternalServerError(listener, e.Message as RtspRequest);
             }
+
+            return held == null ? default : new ValueTask(held);
         }
 
         /// <summary>
@@ -1710,7 +1722,14 @@ namespace SharpRTSPServer
             }
         }
 
-        private void HandleRtspRequest(RtspListener listener, object sender, RtspChunkEventArgs e)
+        /// <param name="listener">The connection the request came in on.</param>
+        /// <param name="sender">What raised the request, passed on to <see cref="ReceivedRtspMessage"/>.</param>
+        /// <param name="e">The request.</param>
+        /// <param name="held">
+        /// Set to the reply still to be sent when the request is a failed authentication the
+        /// throttle holds back; the connection's next request waits for it. Left alone otherwise.
+        /// </param>
+        private void HandleRtspRequest(RtspListener listener, object sender, RtspChunkEventArgs e, ref Task held)
         {
 
             if (!(e.Message is RtspRequest message))
@@ -1766,41 +1785,16 @@ namespace SharpRTSPServer
                         if (!staleNonce)
                         {
                             _authenticationThrottle.Failed(throttleKey);
-                            DelayFailedAuthentication(throttleKey);
-                        }
 
-                        RtspResponse authorizationResponse = message.CreateResponse();
-                        authorizationResponse.AddHeader("WWW-Authenticate: " + challenge
-                            + (staleNonce ? ", stale=\"true\"" : string.Empty));
-                        authorizationResponse.ReturnCode = 401;
-                        listener.SendMessage(authorizationResponse);
-
-                        if (staleNonce)
-                        {
-                            // The connection stays: tearing it down would end a session the client is
-                            // entitled to continue, and it is what the client sees as the server
-                            // hanging up on it mid stream.
-                            _logger.LogDebug("Challenging {remoteEndPoint} again, its nonce has expired", listener.RemoteEndPoint);
-                            return;
-                        }
-
-                        // Taken off the books properly rather than just dropped from the list. A
-                        // connection that had already started playing is also in the stream source's
-                        // list and owns UDP sockets; leaving those behind kept it streaming to nobody,
-                        // invisible to both the idle sweep and the connection limit.
-                        var unauthorized = new List<PendingTeardown>();
-
-                        lock (_connectionList)
-                        {
-                            foreach (var staleConnection in _connectionList.Where(c => c.Listener == listener).ToArray())
+                            TimeSpan delay = _authenticationThrottle.DelayFor(throttleKey);
+                            if (delay > TimeSpan.Zero)
                             {
-                                DetachSession(staleConnection, unauthorized);
+                                held = RejectAuthenticationAfterAsync(delay, throttleKey, listener, message, challenge);
+                                return;
                             }
                         }
 
-                        FinishTeardowns(unauthorized);
-
-                        listener.Dispose();
+                        RejectAuthentication(listener, message, challenge, staleNonce);
                         return;
                     }
                 }
@@ -2115,31 +2109,105 @@ namespace SharpRTSPServer
         }
 
         /// <summary>
-        /// Holds a failed attempt for as long as the throttle says, before it is answered.
+        /// Holds a failed attempt for as long as the throttle says, then answers it.
         /// </summary>
         /// <remarks>
-        /// On the connection's own receive thread, so it delays this client and nothing else. That
-        /// is the whole mechanism: the cost of a guess is paid by whoever is guessing.
+        /// <para>
+        /// The connection reads nothing more until this completes, so it delays this client and
+        /// nothing else. That is the whole mechanism: the cost of a guess is paid by whoever is
+        /// guessing, and a client cannot get round it by sending its next guess without waiting for
+        /// the answer to the last.
+        /// </para>
+        /// <para>
+        /// A timer, not a sleep. The handler runs on the thread pool, and a sleep held a pool thread
+        /// for every guess being held: a client guessing on many connections at once - up to
+        /// <see cref="MaxConnections"/> of them - starved every other client's requests of the
+        /// threads they are handled on, and the whole server stopped answering.
+        /// </para>
         /// </remarks>
-        private void DelayFailedAuthentication(string throttleKey)
+        private async Task RejectAuthenticationAfterAsync(TimeSpan delay, string throttleKey, RtspListener listener,
+            RtspRequest message, string challenge)
         {
-            TimeSpan delay = _authenticationThrottle.DelayFor(throttleKey);
-
-            if (delay <= TimeSpan.Zero)
-            {
-                return;
-            }
-
             _logger.LogDebug("Holding a failed authentication from {address} for {delay}", throttleKey, delay);
 
             try
             {
-                Thread.Sleep(delay);
+                CancellationToken stopping;
+                try
+                {
+                    stopping = _stopping?.Token ?? CancellationToken.None;
+                }
+                catch (ObjectDisposedException)
+                {
+                    stopping = new CancellationToken(true);
+                }
+
+                try
+                {
+                    await Task.Delay(delay, stopping).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // The server is going away, which is a fine reason to stop waiting. Its
+                    // connections are being closed, this one with them, so there is no one to
+                    // answer: the guess goes unanswered rather than early.
+                    listener.Dispose();
+                    return;
+                }
+
+                RejectAuthentication(listener, message, challenge, staleNonce: false);
             }
-            catch (ThreadInterruptedException)
+            catch (IOException ex)
             {
-                // the server is going away, which is a fine reason to stop waiting
+                _logger.LogDebug(ex, "The client {address} left before its failed authentication was answered", throttleKey);
             }
+            catch (Exception ex)
+            {
+                // Nothing is to come out of here. The listener ends the connection on a task that
+                // fails, and this is the end the connection is already heading for.
+                _logger.LogError(ex, "Error answering a failed authentication from {address}", throttleKey);
+                listener.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Answers a request whose authentication failed: a fresh challenge, and for anything but a
+        /// stale nonce, the end of the connection.
+        /// </summary>
+        private void RejectAuthentication(RtspListener listener, RtspRequest message, string challenge, bool staleNonce)
+        {
+            RtspResponse authorizationResponse = message.CreateResponse();
+            authorizationResponse.AddHeader("WWW-Authenticate: " + challenge
+                + (staleNonce ? ", stale=\"true\"" : string.Empty));
+            authorizationResponse.ReturnCode = 401;
+            listener.SendMessage(authorizationResponse);
+
+            if (staleNonce)
+            {
+                // The connection stays: tearing it down would end a session the client is
+                // entitled to continue, and it is what the client sees as the server
+                // hanging up on it mid stream.
+                _logger.LogDebug("Challenging {remoteEndPoint} again, its nonce has expired", listener.RemoteEndPoint);
+                return;
+            }
+
+            // Taken off the books properly rather than just dropped from the list. A
+            // connection that had already started playing is also in the stream source's
+            // list and owns UDP sockets; leaving those behind kept it streaming to nobody,
+            // invisible to both the idle sweep and the connection limit.
+            var unauthorized = new List<PendingTeardown>();
+
+            lock (_connectionList)
+            {
+                foreach (var staleConnection in _connectionList.Where(c => c.Listener == listener).ToArray())
+                {
+                    DetachSession(staleConnection, unauthorized);
+                }
+            }
+
+            FinishTeardowns(unauthorized);
+
+            listener.Dispose();
         }
 
         /// <summary>
