@@ -512,7 +512,7 @@ namespace SrtpServerSample
                                             break;
                                         }
 
-                                        IEnumerable<byte[]> units = inputReader.ParseSample(inputTrack.TrackID, sample.Data);
+                                        IEnumerable<ArraySegment<byte>> units = inputReader.ParseSample(inputTrack.TrackID, sample.Data);
                                         // Where this sample sits in the file, and where that is in the playout -
                                         // which stops being the same thing once the file has been round more than once.
                                         double videoSeconds = (double)sample.PTS / sourceVideoTimescale;
@@ -635,7 +635,7 @@ namespace SrtpServerSample
                                             break;
                                         }
 
-                                        IEnumerable<byte[]> units = inputReader.ParseSample(inputTrack.TrackID, sample.Data);
+                                        IEnumerable<ArraySegment<byte>> units = inputReader.ParseSample(inputTrack.TrackID, sample.Data);
                                         double audioSeconds = (double)sample.PTS / sourceAudioTimescale;
                                         if (mediaFileReader.AudioRewinding)
                                         {
