@@ -2923,6 +2923,38 @@ namespace SharpRTSPClient
         // the clients watched and each one's session, of one timer of all: of a timer of each, the 1000 of a server
         //  of 1000 streams fired together and fought over the timer queue's lock
         private static readonly ConcurrentDictionary<RTSPClient, int> s_watched = new ConcurrentDictionary<RTSPClient, int>();
+        // the clients watched, of an array the timer walks: made again as one is added or removed, not of an enumerator of the
+        //  dictionary made of each tick, four a second of no client's doing
+        private static readonly object s_watchedSync = new object();
+        private static RTSPClient[] s_watchedClients = Array.Empty<RTSPClient>();
+
+        private static void Watch(RTSPClient client, int session)
+        {
+            lock (s_watchedSync)
+            {
+                bool added = !s_watched.ContainsKey(client);
+                s_watched[client] = session;
+                if (added)
+                    Volatile.Write(ref s_watchedClients, WatchedClients());
+            }
+        }
+
+        private static void Unwatch(RTSPClient client)
+        {
+            lock (s_watchedSync)
+            {
+                if (s_watched.TryRemove(client, out _))
+                    Volatile.Write(ref s_watchedClients, WatchedClients());
+            }
+        }
+
+        private static RTSPClient[] WatchedClients()
+        {
+            var keys = s_watched.Keys;
+            var clients = new RTSPClient[keys.Count];
+            keys.CopyTo(clients, 0);
+            return clients;
+        }
         // of a client's check queued and not run yet, none queued again: of a pool behind, of each 250 ms a check more of each
         //  client, 4000 a second of 1000, and the pool's queue grew without end
         private int _checkQueued;
@@ -2934,13 +2966,13 @@ namespace SharpRTSPClient
         };
         private static readonly Timer s_watchdogs = new Timer(_ =>
         {
-            foreach (var watched in s_watched)
+            foreach (var client in Volatile.Read(ref s_watchedClients))
             {
-                if (Interlocked.Exchange(ref watched.Key._checkQueued, 1) == 0)
+                if (Interlocked.Exchange(ref client._checkQueued, 1) == 0)
 #if NET
-                    ThreadPool.UnsafeQueueUserWorkItem(watched.Key._checkItem ??= new CheckItem(watched.Key), false);
+                    ThreadPool.UnsafeQueueUserWorkItem(client._checkItem ??= new CheckItem(client), false);
 #else
-                    ThreadPool.UnsafeQueueUserWorkItem(s_check, watched.Key);
+                    ThreadPool.UnsafeQueueUserWorkItem(s_check, client);
 #endif
             }
         }, null, WatchdogPeriod, WatchdogPeriod);
@@ -3225,7 +3257,7 @@ namespace SharpRTSPClient
                 // before answering is not reconnected to for ever
                 _played = false;
                 int session = ++_watchdogSession;
-                s_watched[this] = session;
+                Watch(this, session);
             }
         }
 
@@ -3239,7 +3271,7 @@ namespace SharpRTSPClient
             lock (_teardownLock)
             {
                 _watchdogSession++;
-                s_watched.TryRemove(this, out _);
+                Unwatch(this);
                 _pendingRequests.Clear();
                 _resumeProbe = null;
             }
