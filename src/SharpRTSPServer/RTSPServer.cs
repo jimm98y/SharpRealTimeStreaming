@@ -1189,6 +1189,7 @@ namespace SharpRTSPServer
             while (!cancellationToken.IsCancellationRequested)
             {
                 IRtspTransport rtspSocket;
+                Socket acceptedSocket = null;
 
                 try
                 {
@@ -1215,7 +1216,19 @@ namespace SharpRTSPServer
                     }
 
                     // Wait for an incoming TCP Connection
-                    rtspSocket = await _serverListener.AcceptAsync(cancellationToken);
+                    if (_serverListener.GetType() == typeof(RtspListenSocket))
+                    {
+                        // of plain TCP, its listen socket's accept made here, the same - of the client kept, whose socket
+                        //  the back-pressure of a client that stops reading asks before each frame, of every target: of
+                        //  .NET Framework, the transport's stream's socket is not to be had
+                        TcpClient tcpClient = await AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
+                        rtspSocket = new RtspTcpTransport(tcpClient);
+                        acceptedSocket = tcpClient.Client;
+                    }
+                    else
+                    {
+                        rtspSocket = await _serverListener.AcceptAsync(cancellationToken);
+                    }
                 }
                 catch (Exception ex) when (cancellationToken.IsCancellationRequested)
                 {
@@ -1248,7 +1261,7 @@ namespace SharpRTSPServer
 
                 try
                 {
-                    AdmitConnection(rtspSocket);
+                    AdmitConnection(rtspSocket, acceptedSocket);
                 }
                 catch (Exception ex)
                 {
@@ -1307,7 +1320,8 @@ namespace SharpRTSPServer
                 // Registering is the server's own bookkeeping, and it takes the connection list lock
                 // that the media path holds too. Timing it would drop a blameless client whenever the
                 // server itself was busy, so it happens after the clock has stopped.
-                AdmitConnection(await handshake.ConfigureAwait(false));
+                // of the socket it was made of: of .NET Framework, its stream's is not to be had
+                AdmitConnection(await handshake.ConfigureAwait(false), tcpClient.Client);
             }
             catch (Exception ex)
             {
@@ -1363,17 +1377,18 @@ namespace SharpRTSPServer
         /// <summary>
         /// Takes on a freshly accepted connection, unless the server is already full.
         /// </summary>
-        private void AdmitConnection(IRtspTransport rtspSocket)
+        private void AdmitConnection(IRtspTransport rtspSocket, Socket socket = null)
         {
-            RtspListener listener = RegisterConnection(rtspSocket);
+            RtspListener listener = RegisterConnection(rtspSocket, socket);
             listener?.Start();
         }
 
         /// <summary>
         /// Puts a freshly accepted connection on the books, and hands back the listener to start, or
-        /// null if the server is already full and the connection has been let go.
+        /// null if the server is already full and the connection has been let go. <paramref name="socket"/>, of one the
+        /// server made the transport of, the socket it is of.
         /// </summary>
-        private RtspListener RegisterConnection(IRtspTransport rtspSocket)
+        private RtspListener RegisterConnection(IRtspTransport rtspSocket, Socket socket = null)
         {
             _logger.LogDebug("Connection from {remoteEndPoint}", rtspSocket.RemoteEndPoint);
 
@@ -1403,10 +1418,9 @@ namespace SharpRTSPServer
 
             candidate.Outbound.NeedsKeyFrame = () => OnKeyFrameNeeded(candidate);
             candidate.Outbound.IsReady = () => candidate.Play;
-#if NET
-            // of TCP, its socket asked before each frame written; of TLS and HTTP, as before - of the exact type, as the
-            //  GetStream of TLS's makes a stream of each and negotiates it
-            Socket socket = rtspSocket.GetType() == typeof(RtspTcpTransport) ? (rtspSocket.GetStream() as NetworkStream)?.Socket : null;
+            // of TCP, its socket - the one the server accepted - asked before each frame written; of TLS and HTTP, as before
+            if (rtspSocket.GetType() != typeof(RtspTcpTransport))
+                socket = null;
             if (socket != null)
             {
                 candidate.Outbound.CanWrite = () =>
@@ -1422,7 +1436,6 @@ namespace SharpRTSPServer
                     }
                 };
             }
-#endif
 
             // Add the RtspListener to the RTSPConnections List
             bool accepted;

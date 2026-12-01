@@ -2,3 +2,6 @@ SharpRTSPClient.RTSPClient.ProcessAudioRTP.get -> bool
 SharpRTSPClient.RTSPClient.ProcessAudioRTP.set -> void
 SharpRTSPClient.RTSPClient.ProcessVideoRTP.get -> bool
 SharpRTSPClient.RTSPClient.ProcessVideoRTP.set -> void
+*REMOVED*Rtsp.Rtp.OpusPayload.OpusPayload(System.Buffers.MemoryPool<byte> memoryPool = null) -> void
+Rtsp.Rtp.OpusPayload.OpusPayload() -> void
+Rtsp.Rtp.OpusPayload.OpusPayload(System.Buffers.MemoryPool<byte> memoryPool) -> void

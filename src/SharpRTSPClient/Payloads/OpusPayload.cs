@@ -29,7 +29,13 @@ namespace Rtsp.Rtp
 
     public class OpusPayload : RawPayload
     {
-        public OpusPayload(MemoryPool<byte> memoryPool = null)
+        public OpusPayload()
+        {
+        }
+
+        // as RawPayload's of SharpRTSP 1.13
+        [System.Obsolete("Use of custom MemoryPool may be remove please comment issue #163 if you need it")]
+        public OpusPayload(MemoryPool<byte> memoryPool)
             : base(memoryPool)
         {
         }
