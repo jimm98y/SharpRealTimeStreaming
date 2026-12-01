@@ -119,11 +119,9 @@ namespace SharpRTSPServer.Tests
 
         [TestMethod]
         [DataRow(RtpWriterPool.DEFAULT_MAX_THREADS)]
-#if NET
-        // of one writer, of a send blocked on the client that stopped reading, nobody else was written to (of .NET, of
-        //  its socket's NetworkStream.Socket)
+        // of one writer, of a send blocked on the client that stopped reading, nobody else was written to: of every target,
+        //  of the socket the server accepted
         [DataRow(1)]
-#endif
         public void AClientThatStopsReadingDoesNotBlockAnotherStreamsMedia(int writers)
         {
             int port = TestPorts.FindFree();
