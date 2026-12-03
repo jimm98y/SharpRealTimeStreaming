@@ -111,6 +111,9 @@ internal class RTSPServerWorker : BackgroundService
         /// to where the clock says it plays now (<see cref="RTSPServerWorker"/>'s ResumeAtClock).
         /// </summary>
         public bool VideoIdle { get; set; }
+        // the most samples of each track the next tick sends: PACING_MAX_PER_WAKE of each PACING_WAKE_MS since its pacer's last
+        //  pass, of its pacer
+        public int MaxPerTick { get; set; } = PACING_MAX_PER_WAKE;
         public bool AudioIdle { get; set; }
 
         /// <summary>How long once round the file is, in seconds, of its tracks' sample timings; 0 until a track resumes.</summary>
@@ -196,7 +199,8 @@ internal class RTSPServerWorker : BackgroundService
 
     private List<MediaFileReader> _mediaFileStreamReaders = new List<MediaFileReader>();
 
-    private System.Threading.Timer _ticker;
+    // stops the pacers' threads
+    private volatile bool _stopping;
 
     /// <summary>
     /// Basic sends the password in a reversible form, so it stays off unless the config asks for it.
@@ -426,7 +430,7 @@ internal class RTSPServerWorker : BackgroundService
                                     // Send what the clock says is due, not one sample per wake-up. See
                                     // MediaFileReader.Clock for why the wake-up cannot be trusted to be
                                     // the sample duration.
-                                    for (int sent = 0; sent < PACING_MAX_PER_WAKE; sent++)
+                                    for (int sent = 0; sent < mediaFileReader.MaxPerTick; sent++)
                                     {
                                         double due = mediaFileReader.Clock.Elapsed.TotalSeconds + PACING_LEAD_SECONDS;
                                         if (mediaFileReader.VideoSentThroughSeconds > due)
@@ -596,7 +600,7 @@ internal class RTSPServerWorker : BackgroundService
 
                                     // The same clock as the picture, which is the whole point - see
                                     // MediaFileReader.Clock.
-                                    for (int sent = 0; sent < PACING_MAX_PER_WAKE; sent++)
+                                    for (int sent = 0; sent < mediaFileReader.MaxPerTick; sent++)
                                     {
                                         double due = mediaFileReader.Clock.Elapsed.TotalSeconds + PACING_LEAD_SECONDS;
                                         if (mediaFileReader.AudioSentThroughSeconds > due)
@@ -721,51 +725,28 @@ internal class RTSPServerWorker : BackgroundService
             _logger.LogInformation($"RTSP URL is rtsp://{hostName}:{port}/{mediaFileReader.StreamID} - authenticate as one of the configured users");
         }
 
-        // One timer of all the streams, each track's tick queued to the pool of it: of a timer of each track, the 2000 of
-        //  1000 streams fought over the timer queue's lock, a fifth of the server's CPU. Of a work item of each track's,
-        //  kept: of the pool's of a delegate and its state, an object of each tick queued, 2000 of each wake-up.
-        var ticks = mediaFileReaders.Select(reader => (Reader: reader, Video: new TickWork(reader, video: true), Audio: new TickWork(reader, video: false))).ToArray();
-
-        // Of the streams, those a client came to, ticked until nobody watches and their tracks are idle again; of the rest,
-        //  nothing - of each wake the ticker looked at all 1000. Each idle to begin with, so its first client finds it where
-        //  the clock plays now.
-        var active = new List<(MediaFileReader Reader, TickWork Video, TickWork Audio)>();
-        foreach (var tick in ticks)
+        // The streams' ticks of a few threads of their own, each of its share of the streams, and not of the thread pool: of
+        //  each track's tick queued to the pool each 10 ms, 2000 of 1000 streams, the pool's queue was never empty, and the
+        //  server's accepts and its answers to RTSP requests - of the pool too - waited behind it, of a busy machine seconds,
+        //  and a client's setup ran out of time. Of the streams, those a client came to, ticked until nobody watches and
+        //  their tracks are idle again; of the rest, nothing. Each idle to begin with, so its first client finds it where the
+        //  clock plays now.
+        var pacers = new Pacer[Math.Max(2, Environment.ProcessorCount / 4)];
+        for (int i = 0; i < pacers.Length; i++)
+            pacers[i] = new Pacer();
+        for (int i = 0; i < mediaFileReaders.Count; i++)
         {
-            tick.Reader.VideoIdle = tick.Reader.AudioIdle = true;
-            if (tick.Reader.Source != null)
-            {
-                tick.Reader.Source.ConnectionsChanged += (s, e) =>
-                {
-                    lock (active)
-                    {
-                        if (!active.Contains(tick))
-                            active.Add(tick);
-                    }
-                };
-            }
+            var reader = mediaFileReaders[i];
+            var pacer = pacers[i % pacers.Length];
+            reader.VideoIdle = reader.AudioIdle = true;
+            if (reader.Source != null)
+                reader.Source.ConnectionsChanged += (s, e) => pacer.Add(reader);
         }
-
-        _ticker = new System.Threading.Timer(_ =>
+        for (int i = 0; i < pacers.Length; i++)
         {
-            lock (active)
-            {
-                for (int i = active.Count - 1; i >= 0; i--)
-                {
-                    var (reader, video, audio) = active[i];
-                    if (reader.Source.ConnectionList.Count == 0
-                        && (reader.VideoTick == null || reader.VideoIdle) && (reader.AudioTick == null || reader.AudioIdle))
-                    {
-                        active.RemoveAt(i);
-                        continue;
-                    }
-                    if (reader.VideoTick != null && Interlocked.Exchange(ref video.Queued, 1) == 0)
-                        ThreadPool.UnsafeQueueUserWorkItem(video, preferLocal: false);
-                    if (reader.AudioTick != null && Interlocked.Exchange(ref audio.Queued, 1) == 0)
-                        ThreadPool.UnsafeQueueUserWorkItem(audio, preferLocal: false);
-                }
-            }
-        }, null, 0, (int)PACING_WAKE_MS);
+            var pacer = pacers[i];
+            new Thread(() => pacer.Run(() => _stopping)) { IsBackground = true, Name = "Stream pacer #" + i }.Start();
+        }
 
         return Task.CompletedTask;
     }
@@ -784,16 +765,60 @@ internal class RTSPServerWorker : BackgroundService
             feed.Add(unit);
     }
 
-    // a track's tick, of the pool: its tick as it is now, of none once its stream has ended. Queued only of none queued and
-    //  not run yet: of a pool behind, of each 10 ms a tick more of each track, and the pool's queue grew without end
-    private sealed class TickWork(MediaFileReader reader, bool video) : IThreadPoolWorkItem
+    // a thread's share of the streams, ticked each PACING_WAKE_MS: a tick late sends more, of the clock, and one early none
+    private sealed class Pacer
     {
-        public int Queued;
+        private readonly List<MediaFileReader> _active = new List<MediaFileReader>();
+        private readonly List<MediaFileReader> _ticking = new List<MediaFileReader>();
 
-        public void Execute()
+        public void Add(MediaFileReader reader)
         {
-            Volatile.Write(ref Queued, 0);
-            (video ? reader.VideoTick : reader.AudioTick)?.Invoke();
+            lock (_active)
+            {
+                if (!_active.Contains(reader))
+                    _active.Add(reader);
+            }
+        }
+
+        public void Run(Func<bool> stopping)
+        {
+            long last = System.Diagnostics.Stopwatch.GetTimestamp();
+            while (!stopping())
+            {
+                Thread.Sleep((int)PACING_WAKE_MS);
+
+                // of the samples a tick may send, PACING_MAX_PER_WAKE of each wake's worth of the time since the last pass, of
+                //  a second's worth at most: of a pass slower than a wake, of a machine short of processor, 4 of each pass were
+                //  less than a track's own rate and its stream fell behind for good
+                long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                double wakes = (now - last) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / PACING_WAKE_MS;
+                last = now;
+                int maxPerTick = PACING_MAX_PER_WAKE * (int)Math.Clamp(Math.Ceiling(wakes), 1, 1000 / PACING_WAKE_MS);
+
+                // of the lock only the list's copy: a client coming waits for no tick
+                _ticking.Clear();
+                lock (_active)
+                {
+                    for (int i = _active.Count - 1; i >= 0; i--)
+                    {
+                        var reader = _active[i];
+                        if (reader.Source.ConnectionList.Count == 0
+                            && (reader.VideoTick == null || reader.VideoIdle) && (reader.AudioTick == null || reader.AudioIdle))
+                        {
+                            _active.RemoveAt(i);
+                            continue;
+                        }
+                        _ticking.Add(reader);
+                    }
+                }
+
+                foreach (var reader in _ticking)
+                {
+                    reader.MaxPerTick = maxPerTick;
+                    reader.VideoTick?.Invoke();
+                    reader.AudioTick?.Invoke();
+                }
+            }
         }
     }
 
@@ -969,7 +994,7 @@ internal class RTSPServerWorker : BackgroundService
     public override void Dispose()
     {
         base.Dispose();
-        _ticker?.Dispose();
+        _stopping = true;
 
         for (int i = 0; i < _mediaFileStreamReaders.Count; i++)
         {
