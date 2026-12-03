@@ -249,10 +249,17 @@ namespace SharpRTSPServer
         /// <see cref="RETRY_MS"/> - a writer is not held in a send until the client reads, as of 64 writers
         /// blocked so of clients not reading, no client was written to and every stream dropped its frames.
         /// </summary>
+        /// <remarks>
+        /// Asked again of a wait twice the last, up to <see cref="MOST_RETRY_MS"/>, until it takes more: of 5 ms each time,
+        /// of 1000 clients reading slowly - of a client of the same machine, short of processor - 200,000 timers and polls a
+        /// second took the processor the clients were short of, and they read slower still.
+        /// </remarks>
         internal Func<bool> CanWrite { get; set; }
 
-        private const int RETRY_MS = 5;
+        private const int RETRY_MS = 5, MOST_RETRY_MS = 80;
         private Timer _retry;
+        // the wait of the next ask of a socket that took no more; of the writer holding the queue's turn alone
+        private int _retryMs = RETRY_MS;
 
         /// <summary>
         /// The last picture this stream produced that a decoder could start on, if one is being kept.
@@ -869,10 +876,15 @@ namespace SharpRTSPServer
 
                 // of each frame, as a frame of a socket with room is taken whole: still its turn, so no other writer - the
                 //  timer of its own, made once
-                if (CanWrite != null && !_stopping && !CanWrite())
+                if (CanWrite != null && !_stopping)
                 {
-                    (_retry ??= new Timer(s => ((OutboundQueue)s)._pool.Schedule((OutboundQueue)s), this, Timeout.Infinite, Timeout.Infinite)).Change(RETRY_MS, Timeout.Infinite);
-                    return;
+                    if (!CanWrite())
+                    {
+                        (_retry ??= new Timer(s => ((OutboundQueue)s)._pool.Schedule((OutboundQueue)s), this, Timeout.Infinite, Timeout.Infinite)).Change(_retryMs, Timeout.Infinite);
+                        _retryMs = Math.Min(MOST_RETRY_MS, _retryMs * 2);
+                        return;
+                    }
+                    _retryMs = RETRY_MS;
                 }
 
                 lock (_gate)
