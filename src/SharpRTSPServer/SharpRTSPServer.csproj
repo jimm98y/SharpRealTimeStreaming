@@ -7,7 +7,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SharpRTCP\SharpRTCP.csproj" />
-    <PackageReference Include="SharpRTSP" Version="1.13.0" />
+    <!-- the SharpRTSP checkout next to this one, of its changes not yet published -->
+    <ProjectReference Include="..\..\..\SharpRTSP\RTSP\RTSP.csproj" />
     <!-- the SharpSRTP checkout next to this one, of its AES-CM and HMAC-SHA1 of the processor's instructions not yet published -->
     <ProjectReference Include="..\..\..\SharpSRTP\src\SharpSRTP\SharpSRTP.csproj" />
   </ItemGroup>
