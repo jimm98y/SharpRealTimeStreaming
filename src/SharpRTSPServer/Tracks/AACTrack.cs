@@ -146,17 +146,6 @@ namespace SharpRTSPServer
             return sdp;
         }
 
-        /// <summary>
-        /// Creates RTP packets.
-        /// </summary>
-        /// <param name="samples">An array of AAC fragments. By default single fragment is expected.</param>
-        /// <param name="rtpTimestamp">RTP timestamp in the timescale of the track.</param>
-        /// <param name="packets">Where to build them, and what holds them afterwards.</param>
-        /// <summary>
-        /// The frames of each RTP packet (RFC 3640 3.2.1), 1 by default. Of more, the frames fed are held until as many, and
-        /// sent as one packet of the first's timestamp: fewer packets of each client, the earlier frames later by the ones
-        /// waited for - of two frames of 1024 samples of 44.1 kHz, 23 ms. Over UDP, the frames of a packet are to fit its MTU.
-        /// </summary>
         public int FramesPerPacket { get; set; } = 1;
 
         /// <summary>How the frames of a packet of <see cref="FramesPerPacket"/> of more than 1 are laid out.</summary>
@@ -202,6 +191,17 @@ namespace SharpRTSPServer
             base.FeedInRawSamples(_heldTimestamp, _heldFeed);
         }
 
+        /// <summary>
+        /// Creates RTP packets.
+        /// </summary>
+        /// <param name="samples">An array of AAC fragments. By default single fragment is expected.</param>
+        /// <param name="rtpTimestamp">RTP timestamp in the timescale of the track.</param>
+        /// <param name="packets">Where to build them, and what holds them afterwards.</param>
+        /// <summary>
+        /// The frames of each RTP packet (RFC 3640 3.2.1), 1 by default. Of more, the frames fed are held until as many, and
+        /// sent as one packet of the first's timestamp: fewer packets of each client, the earlier frames later by the ones
+        /// waited for - of two frames of 1024 samples of 44.1 kHz, 23 ms. Over UDP, the frames of a packet are to fit its MTU.
+        /// </summary>
         public override void CreateRtpPackets(List<ReadOnlyMemory<byte>> samples, uint rtpTimestamp, RtpPackets packets)
         {
             if (FramesPerPacket > 1)
