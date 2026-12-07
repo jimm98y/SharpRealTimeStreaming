@@ -188,6 +188,34 @@ namespace SharpRTSPServer.Tests
         }
 
         [TestMethod]
+        public void Vp8IsDescribedAndCarried()
+        {
+            int port = TestPorts.FindFree();
+            using var server = new RTSPServer(port, new InMemoryUserRepository("admin", "password"));
+
+            var video = new VP8Track();
+
+            server.AddStreamSource(new RTSPStreamSource("stream1", video, null));
+            server.StartListen();
+
+            byte[] frame = VP8TrackTests.KeyFrame(640, 360, 400);
+
+            var played = Play(server, port, trackId: 0,
+                feed: () => video.FeedInRawSamples(3000, new List<ReadOnlyMemory<byte>>
+                {
+                    new ReadOnlyMemory<byte>(frame),
+                }));
+
+            Assert.Contains("VP8/90000", played.Sdp, played.Sdp);
+
+            // the descriptor with its picture ID, then the frame as it was
+            Assert.AreEqual(0x90, played.FirstPacket[12], "X and S of partition 0 on a frame in one packet");
+            Assert.AreEqual(0x80, played.FirstPacket[1] & 0x80, "and the marker");
+            CollectionAssert.AreEqual(frame, played.FirstPacket.Skip(16).ToArray(),
+                "a frame within the MTU should arrive in one piece and unchanged");
+        }
+
+        [TestMethod]
         public void AProxyTrackSaysWhyItCannotDescribeItself()
         {
             var proxy = new ProxyTrack(TrackType.Video);

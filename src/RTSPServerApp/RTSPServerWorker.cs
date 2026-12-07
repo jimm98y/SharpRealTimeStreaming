@@ -674,6 +674,63 @@ internal class RTSPServerWorker : BackgroundService
                     }
                 }
             }
+            else if (Path.GetExtension(fileName).ToLowerInvariant() == ".ivf")
+            {
+                // VP8 or VP9 of an IVF file - MP4 holds no VP8 - its frames read whole and fed at the times the file
+                //  gives them, over and over where the stream is shuffled: of a tick of 10 ms, each frame due by the
+                //  clock - a timer of a frame's interval runs late, of Windows' 15.6 ms, 33 ms of 30 frames a second 47
+                var ivf = IvfFile.Read(fileName);
+                rtspVideoTrack = ivf.FourCC switch
+                {
+                    "VP80" => new SharpRTSPServer.VP8Track(),
+                    "VP90" => new SharpRTSPServer.VP9Track(),
+                    _ => throw new NotSupportedException($"No track of the IVF file's {ivf.FourCC}: {fileName}")
+                };
+
+                int frameIndex = 0;
+                long loopClock = 0;
+                var frame = new List<ReadOnlyMemory<byte>>(1) { default };
+                mediaFileReader.VideoTimer = new Timer(10);
+                mediaFileReader.VideoTimer.AutoReset = true;
+                mediaFileReader.VideoTimer.Elapsed += (s, e) =>
+                {
+                    // one tick at a time: a tick late is not run beside the next
+                    if (!Monitor.TryEnter(mediaFileReader))
+                        return;
+                    try
+                    {
+                        long now = (long)(mediaFileReader.Clock.Elapsed.TotalSeconds * 90000);
+                        while (true)
+                        {
+                            if (frameIndex == ivf.Frames.Count)
+                            {
+                                if (!mediaFile.Shuffle)
+                                {
+                                    mediaFileReader.VideoTimer.Stop();
+                                    _server.RemoveStreamSource(streamSource);
+                                    return;
+                                }
+                                frameIndex = 0;
+                                loopClock += ivf.DurationClock;
+                            }
+
+                            var (data, timestamp) = ivf.Frames[frameIndex];
+                            long due = loopClock + ivf.ToClock(timestamp);
+                            if (due > now)
+                                break;
+                            frameIndex++;
+                            frame[0] = data;
+                            rtspVideoTrack.FeedInRawSamples((uint)unchecked(due), frame);
+                        }
+                    }
+                    finally
+                    {
+                        Monitor.Exit(mediaFileReader);
+                    }
+                };
+
+                _logger.LogInformation($"{mediaFile.StreamID}: {ivf.FourCC} of {ivf.Width}x{ivf.Height}, {ivf.Frames.Count} frames of {ivf.Rate}/{ivf.Scale} a second");
+            }
             else
             {
                 string[] jpgFiles = Directory.GetFiles(fileName, "*.jpg");

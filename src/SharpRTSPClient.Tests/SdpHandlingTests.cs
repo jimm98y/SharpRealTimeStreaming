@@ -97,6 +97,7 @@ namespace SharpRTSPClient.Tests
         [DataRow("m=video 0 RTP/AVP 96\r\na=control:trackID=0\r\na=rtpmap:96 H265/90000\r\n", "H265")]
         [DataRow("m=video 0 RTP/AVP 96\r\na=control:trackID=0\r\na=rtpmap:96 H266/90000\r\n", "H266")]
         [DataRow("m=video 0 RTP/AVP 96\r\na=control:trackID=0\r\na=rtpmap:96 AV1/90000\r\n", "AV1")]
+        [DataRow("m=video 0 RTP/AVP 96\r\na=control:trackID=0\r\na=rtpmap:96 VP8/90000\r\n", "VP8")]
         [DataRow("m=video 0 RTP/AVP 96\r\na=control:trackID=0\r\na=rtpmap:96 VP9/90000\r\na=fmtp:96 profile-id=0\r\n", "VP9")]
         [DataRow("m=video 0 RTP/AVP 96\r\na=control:trackID=0\r\na=rtpmap:96 JPEG/90000\r\n", "JPEG")]
         public void DynamicVideoPayloadIsResolvedFromTheRtpMap(string media, string expectedCodec)
@@ -172,6 +173,24 @@ namespace SharpRTSPClient.Tests
             Assert.AreEqual(expectedProfile, configuration.ProfileId);
         }
 
+        [TestMethod]
+        [DataRow("a=fmtp:96 max-fr=30; max-fs=3600\r\n", 30, 3600)]
+        [DataRow("a=fmtp:96 max-fs=1200\r\n", 0, 1200)]
+        [DataRow("", 0, 0)] // no fmtp at all is no limit of either
+        public void VP8LimitsAreTakenFromTheFmtp(string fmtp, int expectedFrameRate, int expectedFrameSize)
+        {
+            string sdp =
+                "m=video 0 RTP/AVP 96\r\n" +
+                "a=control:trackID=0\r\n" +
+                "a=rtpmap:96 VP8/90000\r\n" +
+                fmtp;
+
+            var configuration = Assert.IsInstanceOfType<VP8StreamConfigurationData>(Describe(sdp).VideoConfiguration);
+
+            Assert.AreEqual(expectedFrameRate, configuration.MaxFrameRate);
+            Assert.AreEqual(expectedFrameSize, configuration.MaxFrameSize);
+        }
+
         private static string Video(string codec, string fmtp)
         {
             return "m=video 0 RTP/AVP 96\r\n" +
@@ -185,6 +204,7 @@ namespace SharpRTSPClient.Tests
         [DataRow("H265", "profile-id=1;level-id=120;sprop-max-don-diff=0")]
         [DataRow("H266", "profile-id=1;level-id=51")]
         [DataRow("AV1", "profile=0;level-idx=8;tier=0")]
+        [DataRow("VP8", "max-fr=30;max-fs=3600")]
         [DataRow("VP9", "profile-id=2;max-fr=30")]
         public void TheVideoFmtpIsKeptAsWritten(string codec, string fmtp)
         {
@@ -197,6 +217,7 @@ namespace SharpRTSPClient.Tests
         [DataRow("H265")]
         [DataRow("H266")]
         [DataRow("AV1")]
+        [DataRow("VP8")]
         [DataRow("VP9")]
         public void WithoutAnFmtpTheRawFmtpIsNull(string codec)
         {

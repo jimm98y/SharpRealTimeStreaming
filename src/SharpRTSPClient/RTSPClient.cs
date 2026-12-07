@@ -2033,6 +2033,9 @@ namespace SharpRTSPClient
                             case "AV1":
                                 videoTrack.Processor = new AV1Payload(_loggerFactory.CreateLogger<AV1Payload>());
                                 break;
+                            case "VP8":
+                                videoTrack.Processor = new VP8Payload(_loggerFactory.CreateLogger<VP8Payload>());
+                                break;
                             case "VP9":
                                 videoTrack.Processor = new VP9Payload(_loggerFactory.CreateLogger<VP9Payload>());
                                 break;
@@ -2152,6 +2155,10 @@ namespace SharpRTSPClient
                         else if (videoTrack.Processor is AV1Payload)
                         {
                             streamConfigurationData = AV1StreamConfigurationData.Parse(fmtp?.FormatParameter);
+                        }
+                        else if (videoTrack.Processor is VP8Payload)
+                        {
+                            streamConfigurationData = VP8StreamConfigurationData.Parse(fmtp?.FormatParameter);
                         }
                         else if (videoTrack.Processor is VP9Payload)
                         {
