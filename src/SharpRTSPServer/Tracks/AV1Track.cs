@@ -108,11 +108,11 @@ namespace SharpRTSPServer
         /// <summary>OBU_SEQUENCE_HEADER - describes the sequence that follows it.</summary>
         private const int OBU_SEQUENCE_HEADER = 1;
 
-        /// <summary>OBU_TILE_LIST - not supported over RTP, dropped when transmitting.</summary>
-        private const int OBU_TILE_LIST = 2;
-
         /// <summary>OBU_TEMPORAL_DELIMITER - dropped when transmitting, the RTP timestamp carries it.</summary>
-        private const int OBU_TEMPORAL_DELIMITER = 4;
+        private const int OBU_TEMPORAL_DELIMITER = 2;
+
+        /// <summary>OBU_TILE_LIST - not supported over RTP, dropped when transmitting.</summary>
+        private const int OBU_TILE_LIST = 8;
 
         /// <summary>
         /// Creates RTP packets.
