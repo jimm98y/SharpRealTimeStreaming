@@ -7,9 +7,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SharpRTCP\SharpRTCP.csproj" />
-    <PackageReference Include="SharpRTSP" Version="1.13.0" />
-    <!-- the SharpSRTP checkout next to this one, of its AES-CM and HMAC-SHA1 of the processor's instructions not yet published -->
-    <ProjectReference Include="..\..\..\SharpSRTP\src\SharpSRTP\SharpSRTP.csproj" />
+    <PackageReference Include="SharpRTSP" Version="1.14.0" />
+    <PackageReference Include="SharpSRTP" Version="0.7.0" />
   </ItemGroup>
 	
 	<ItemGroup>
@@ -36,7 +35,7 @@
 		<!-- overloads with optional parameters are a style choice here, not a break -->
 		<NoWarn>$(NoWarn);RS0026;RS0027</NoWarn>
 		<EnablePackageValidation>true</EnablePackageValidation>
-		<PackageValidationBaselineVersion>0.8.0</PackageValidationBaselineVersion>
+		<PackageValidationBaselineVersion>0.8.1</PackageValidationBaselineVersion>
 	</PropertyGroup>
 
   <ItemGroup>

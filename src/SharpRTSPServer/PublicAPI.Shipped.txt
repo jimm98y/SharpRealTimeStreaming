@@ -28,6 +28,7 @@ const SharpRTSPServer.VP9Track.DEFAULT_CLOCK = 90000 -> int
 override SharpRTSPServer.AACTrack.BuildSDP(System.Text.StringBuilder sdp) -> System.Text.StringBuilder
 override SharpRTSPServer.AACTrack.Codec.get -> string
 override SharpRTSPServer.AACTrack.CreateRtpPackets(System.Collections.Generic.List<System.ReadOnlyMemory<byte>> samples, uint rtpTimestamp, SharpRTSPServer.RtpPackets packets) -> void
+override SharpRTSPServer.AACTrack.FeedInRawSamples(uint rtpTimestamp, System.Collections.Generic.List<System.ReadOnlyMemory<byte>> samples) -> void
 override SharpRTSPServer.AACTrack.ID.get -> int
 override SharpRTSPServer.AACTrack.ID.set -> void
 override SharpRTSPServer.AACTrack.IsReady.get -> bool
@@ -161,6 +162,9 @@ override SharpRTSPServer.VP9Track.IsReady.get -> bool
 override SharpRTSPServer.VP9Track.Kind.get -> SharpRTSPServer.TrackType
 override SharpRTSPServer.VP9Track.PayloadType.get -> int
 override SharpRTSPServer.VP9Track.PayloadType.set -> void
+SharpRTSPServer.AACFramesLayout
+SharpRTSPServer.AACFramesLayout.HeaderBeforeEach = 1 -> SharpRTSPServer.AACFramesLayout
+SharpRTSPServer.AACFramesLayout.HeadersFirst = 0 -> SharpRTSPServer.AACFramesLayout
 SharpRTSPServer.AACTrack
 SharpRTSPServer.AACTrack.AACTrack(byte[] configDescriptor, int samplingRate, int channels) -> void
 SharpRTSPServer.AACTrack.AACTrack(int samplingRate, int channels) -> void
@@ -168,6 +172,10 @@ SharpRTSPServer.AACTrack.Channels.get -> int
 SharpRTSPServer.AACTrack.Channels.set -> void
 SharpRTSPServer.AACTrack.ConfigDescriptor.get -> byte[]
 SharpRTSPServer.AACTrack.ConfigDescriptor.set -> void
+SharpRTSPServer.AACTrack.FramesLayout.get -> SharpRTSPServer.AACFramesLayout
+SharpRTSPServer.AACTrack.FramesLayout.set -> void
+SharpRTSPServer.AACTrack.FramesPerPacket.get -> int
+SharpRTSPServer.AACTrack.FramesPerPacket.set -> void
 SharpRTSPServer.AACTrack.SamplingRate.get -> int
 SharpRTSPServer.AACTrack.SamplingRate.set -> void
 SharpRTSPServer.AACTrack.SetConfigDescriptor(byte[] configDescriptor) -> void
@@ -558,6 +566,8 @@ SharpRTSPServer.RTSPServer.SendRawRTP(SharpRTSPServer.RTSPConnection connection,
 SharpRTSPServer.RTSPServer.SendRawRTP(SharpRTSPServer.RTSPConnection connection, SharpRTSPServer.RTPStream stream, System.Collections.Generic.List<System.Memory<byte>> rtpPackets, bool preserveSourceHeaders) -> void
 SharpRTSPServer.RTSPServer.SessionName.get -> string
 SharpRTSPServer.RTSPServer.SessionName.set -> void
+SharpRTSPServer.RTSPServer.SessionTimeout.get -> System.TimeSpan
+SharpRTSPServer.RTSPServer.SessionTimeout.set -> void
 SharpRTSPServer.RTSPServer.SetMulticastPortRange(int firstPort, int lastPort) -> void
 SharpRTSPServer.RTSPServer.SetRtpPortRange(int firstPort, int lastPort) -> void
 SharpRTSPServer.RTSPServer.SrtpCryptoSuite.get -> string
@@ -570,6 +580,7 @@ SharpRTSPServer.RTSPServer.WriterThreadCount.get -> int
 SharpRTSPServer.RTSPStreamSource
 SharpRTSPServer.RTSPStreamSource.AddTrack(SharpRTSPServer.ITrack track) -> void
 SharpRTSPServer.RTSPStreamSource.ConnectionList.get -> System.Collections.Generic.HashSet<SharpRTSPServer.RTSPConnection>
+SharpRTSPServer.RTSPStreamSource.ConnectionsChanged -> System.EventHandler
 SharpRTSPServer.RTSPStreamSource.Dispose() -> void
 SharpRTSPServer.RTSPStreamSource.GetTrackControl(SharpRTSPServer.ITrack track) -> string
 SharpRTSPServer.RTSPStreamSource.KeepLastKeyFrame.get -> bool
@@ -630,6 +641,7 @@ static readonly SharpRTSPServer.NullLog.Instance -> SharpRTSPServer.NullLog
 static readonly SharpRTSPServer.RTSPServer.DEFAULT_HANDSHAKE_TIMEOUT -> System.TimeSpan
 static readonly SharpRTSPServer.RTSPServer.DEFAULT_NONCE_LIFETIME -> System.TimeSpan
 static readonly SharpRTSPServer.RTSPServer.DEFAULT_RTCP_INTERVAL -> System.TimeSpan
+static readonly SharpRTSPServer.RTSPServer.DEFAULT_SESSION_TIMEOUT -> System.TimeSpan
 static SharpRTSPServer.LogExtensions.Debug(this SharpRTSPServer.ILog logger, string message, System.Exception error = null) -> void
 static SharpRTSPServer.LogExtensions.Error(this SharpRTSPServer.ILog logger, string message, System.Exception error = null) -> void
 static SharpRTSPServer.LogExtensions.Info(this SharpRTSPServer.ILog logger, string message, System.Exception error = null) -> void

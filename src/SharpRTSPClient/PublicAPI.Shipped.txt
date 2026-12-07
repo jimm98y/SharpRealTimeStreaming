@@ -16,7 +16,8 @@ Rtsp.Rtp.MarkerFramedPayload
 Rtsp.Rtp.MarkerFramedPayload.MarkerFramedPayload() -> void
 Rtsp.Rtp.MarkerFramedPayload.ProcessPacket(Rtsp.Rtp.RtpPacket packet) -> Rtsp.Rtp.RawMediaFrame
 Rtsp.Rtp.OpusPayload
-Rtsp.Rtp.OpusPayload.OpusPayload(System.Buffers.MemoryPool<byte> memoryPool = null) -> void
+Rtsp.Rtp.OpusPayload.OpusPayload() -> void
+Rtsp.Rtp.OpusPayload.OpusPayload(System.Buffers.MemoryPool<byte> memoryPool) -> void
 Rtsp.Rtp.VP9Payload
 Rtsp.Rtp.VP9Payload.ProcessPacket(Rtsp.Rtp.RtpPacket packet) -> Rtsp.Rtp.RawMediaFrame
 Rtsp.Rtp.VP9Payload.VP9Payload(Microsoft.Extensions.Logging.ILogger<Rtsp.Rtp.VP9Payload> logger = null, System.Buffers.MemoryPool<byte> memoryPool = null) -> void
@@ -237,10 +238,14 @@ SharpRTSPClient.RTSPClient.Pause() -> void
 SharpRTSPClient.RTSPClient.Play() -> void
 SharpRTSPClient.RTSPClient.Play(System.DateTime seekTime, double speed = 1) -> void
 SharpRTSPClient.RTSPClient.Play(System.DateTime seekTimeFrom, System.DateTime seekTimeTo, double speed = 1) -> void
+SharpRTSPClient.RTSPClient.ProcessAudioRTP.get -> bool
+SharpRTSPClient.RTSPClient.ProcessAudioRTP.set -> void
 SharpRTSPClient.RTSPClient.ProcessRTCP.get -> bool
 SharpRTSPClient.RTSPClient.ProcessRTCP.set -> void
 SharpRTSPClient.RTSPClient.ProcessRTP.get -> bool
 SharpRTSPClient.RTSPClient.ProcessRTP.set -> void
+SharpRTSPClient.RTSPClient.ProcessVideoRTP.get -> bool
+SharpRTSPClient.RTSPClient.ProcessVideoRTP.set -> void
 SharpRTSPClient.RTSPClient.ReceivedData -> System.EventHandler<SharpRTSPClient.TrackDataEventArgs>
 SharpRTSPClient.RTSPClient.ReceivedRawRTCP -> System.EventHandler<SharpRTSPClient.TrackRawRtcpEventArgs>
 SharpRTSPClient.RTSPClient.ReceivedRawRTP -> System.EventHandler<SharpRTSPClient.TrackRawRtpEventArgs>
