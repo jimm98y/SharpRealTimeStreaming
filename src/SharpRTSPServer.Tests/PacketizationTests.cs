@@ -208,12 +208,29 @@ namespace SharpRTSPServer.Tests
         {
             var track = new AV1Track();
 
-            // OBU type is bits 6..3 of the header: 4 is a temporal delimiter, 2 a tile list
-            byte temporalDelimiter = (4 << 3);
-            byte tileList = (2 << 3);
+            // OBU type is bits 6..3 of the header: 2 is a temporal delimiter, 8 a tile list (AV1 6.2.2)
+            byte temporalDelimiter = (2 << 3);
+            byte tileList = (8 << 3);
 
             Assert.IsEmpty(Packetize(track, new byte[] { temporalDelimiter, 0x00 }));
             Assert.IsEmpty(Packetize(track, new byte[] { tileList, 0x00 }));
+        }
+
+        [TestMethod]
+        public void AV1FrameHeaderAndTileGroupObusAreSent()
+        {
+            var track = new AV1Track();
+
+            // a frame header (3) and a tile group (4): the frame of an encoder that does not make OBU_FRAME
+            byte frameHeader = (3 << 3);
+            byte tileGroup = (4 << 3);
+
+            var packets = Packetize(track, new byte[] { frameHeader, 0xAA }, new byte[] { tileGroup, 0xBB, 0xCC });
+
+            Assert.HasCount(2, packets);
+            CollectionAssert.AreEqual(new byte[] { frameHeader, 0xAA }, packets[0].Skip(13).ToArray());
+            CollectionAssert.AreEqual(new byte[] { tileGroup, 0xBB, 0xCC }, packets[1].Skip(13).ToArray());
+            Assert.IsTrue(IsMarkerSet(packets[1]), "the tile group closes the frame");
         }
 
         [TestMethod]
@@ -238,7 +255,7 @@ namespace SharpRTSPServer.Tests
         public void AV1MarkerGoesOnTheLastObuThatIsActuallySent()
         {
             var track = new AV1Track();
-            byte temporalDelimiter = (4 << 3);
+            byte temporalDelimiter = (2 << 3);
 
             // the temporal delimiter is dropped, so the frame before it has to carry the marker -
             // taking the last sample outright left the frame unmarked and never completed
