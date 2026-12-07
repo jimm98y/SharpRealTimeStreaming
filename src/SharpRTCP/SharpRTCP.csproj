@@ -28,7 +28,12 @@
 		<!-- overloads with optional parameters are a style choice here, not a break -->
 		<NoWarn>$(NoWarn);RS0026;RS0027</NoWarn>
 		<EnablePackageValidation>true</EnablePackageValidation>
-		<!-- no baseline until SharpRTCP has a published version; still checks its target frameworks agree -->
+		<PackageValidationBaselineVersion>0.8.1</PackageValidationBaselineVersion>
 	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- net8.0 is no longer a target: of the last release's, its apps have netstandard2.0's -->
+		<PackageValidationBaselineFrameworkToIgnore Include="net8.0" />
+	</ItemGroup>
 
 </Project>

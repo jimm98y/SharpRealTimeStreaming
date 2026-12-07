@@ -79,6 +79,7 @@ static SharpRTCP.RTCPUtilities.CreatePictureLossIndication(uint ssrc, uint media
 static SharpRTCP.RTCPUtilities.CreateReceiverReport(SharpRTCP.ReceiverReport report) -> byte[]
 static SharpRTCP.RTCPUtilities.CreateSenderReport(SharpRTCP.SenderReport report) -> byte[]
 static SharpRTCP.RTCPUtilities.CreateSourceDescription(uint ssrc, string cname) -> byte[]
+static SharpRTCP.RTCPUtilities.GetPacketLength(System.ReadOnlySpan<byte> compound, int offset) -> int
 static SharpRTCP.RTCPUtilities.GetReceiverReportLength(int blockCount) -> int
 static SharpRTCP.RTCPUtilities.GetSenderReportLength(int blockCount) -> int
 static SharpRTCP.RTCPUtilities.GetSourceDescriptionLength(string cname) -> int
@@ -86,10 +87,13 @@ static SharpRTCP.RTCPUtilities.IsRTCP(System.ReadOnlySpan<byte> datagram) -> boo
 static SharpRTCP.RTCPUtilities.ReadReceiverReports(System.ReadOnlySpan<byte> compound) -> System.Collections.Generic.List<SharpRTCP.ReceiverReport>
 static SharpRTCP.RTCPUtilities.ReadReportBlock(System.ReadOnlySpan<byte> block) -> SharpRTCP.ReportBlock
 static SharpRTCP.RTCPUtilities.ReadReportBlocks(System.ReadOnlySpan<byte> compound) -> System.Collections.Generic.List<(uint Reporter, SharpRTCP.ReportBlock Block)>
+static SharpRTCP.RTCPUtilities.ReadReportBlocks(System.ReadOnlySpan<byte> compound, System.Collections.Generic.List<(uint Reporter, SharpRTCP.ReportBlock Block)> blocks) -> void
 static SharpRTCP.RTCPUtilities.ReadSenderReports(System.ReadOnlySpan<byte> compound) -> System.Collections.Generic.List<SharpRTCP.SenderReport>
+static SharpRTCP.RTCPUtilities.ReadSenderReports(System.ReadOnlySpan<byte> compound, System.Collections.Generic.List<SharpRTCP.SenderReport> reports) -> void
 static SharpRTCP.RTCPUtilities.SplitCompoundPacket(System.ReadOnlySpan<byte> compound) -> System.Collections.Generic.List<(int Offset, int Length)>
 static SharpRTCP.RTCPUtilities.TryReadReceiverReport(System.ReadOnlySpan<byte> packet, out SharpRTCP.ReceiverReport report) -> bool
 static SharpRTCP.RTCPUtilities.TryReadSenderReport(System.ReadOnlySpan<byte> packet, out SharpRTCP.SenderReport report) -> bool
+static SharpRTCP.RTCPUtilities.TryReadSenderReport(System.ReadOnlySpan<byte> packet, SharpRTCP.SenderReport report) -> bool
 static SharpRTCP.RTCPUtilities.WriteGoodbye(System.Span<byte> packet, uint ssrc) -> int
 static SharpRTCP.RTCPUtilities.WriteHeader(System.Span<byte> packet, int count, int packetType, int length, uint ssrc, bool hasPadding = false) -> void
 static SharpRTCP.RTCPUtilities.WritePictureLossIndication(System.Span<byte> packet, uint ssrc, uint mediaSSRC) -> int

@@ -50,13 +50,12 @@ rebuild and validates whatever binaries are already in `bin`.
    SharpRTCP (which has had no release to compare with), and delete the `CompatibilitySuppressions.xml`
    files: what they excused is in the baseline now.
 
-## Against 0.8.0
+## Against 0.8.1
 
-The client and the server are compatible with 0.8.0 but for one change, recorded in
-`src/SharpRTSPClient/CompatibilitySuppressions.xml`: `IStreamConfigurationData` gained `Fmtp`, which
-a class of your own that implements it has to add (see [migration.md](migration.md)). What 0.8.0
-had and is now done differently, such as `SharpRTSPServer.RTCPUtils`, is kept and marked obsolete
-rather than removed.
+SharpRTCP, SharpRTSPClient and SharpRTSPServer are compared with 0.8.1, 0.8.1's net8.0 left out as
+net8.0 is no longer a target, and nothing of it breaks: there are no `CompatibilitySuppressions.xml`
+files. What 0.8.0 had and is now done differently, such as `SharpRTSPServer.RTCPUtils`, is kept and
+marked obsolete rather than removed.
 
 Names keep the convention 0.8.0 had, acronyms in capitals (`RTSPClient`, `RTPStream`, `SSRC`), and
 SharpRTCP follows it too (`RTCPUtilities`, `NTPTimestamp`).

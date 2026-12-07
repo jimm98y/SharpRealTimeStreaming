@@ -26,8 +26,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SharpRTSPServer\SharpRTSPServer.csproj" />
-    <!-- SharpMP4 of its checkout next to this one, as RTSPServerApp and RtspRecorderApp have it -->
-    <ProjectReference Include="..\..\..\SharpMP4\src\SharpMP4\SharpMP4.csproj" />
+    <PackageReference Include="SharpMP4" Version="0.5.0" />
   </ItemGroup>
 
 </Project>
