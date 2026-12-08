@@ -23,6 +23,7 @@ using Microsoft.Extensions.Logging;
 using Rtsp;
 using Rtsp.Messages;
 using SharpRTCP;
+using SharpRTP;
 using SharpRTSPServer.Logging;
 using SharpSRTP.SRTP;
 using System;
@@ -4860,6 +4861,25 @@ namespace SharpRTSPServer
 
         #region Tracks
 
+        /// <summary>
+        /// The packetizers this server's tracks send of, of their encoding names of any case, each made of the format of the
+        /// track it sends and options: at first SharpRTP's, of <see cref="RTPPayloadFormats.Packetizers"/>. One set adds a
+        /// codec - sent of a <see cref="PayloadFormatTrack"/> of its name - or replaces the one of its name for the tracks of
+        /// this library; one removed is a codec this server does not send. A track takes these when its stream source is
+        /// added (<see cref="AddStreamSource"/>), and makes its packetizer of them as it sends its first frame: change them
+        /// before that. Of H264, H265 and H266, a replacement is an <see cref="IRTPNalUnitPacketizer"/>: their tracks hand it
+        /// NAL units.
+        /// </summary>
+        public IDictionary<string, Func<RTPPayloadFormat, RTPPacketizerOptions, IRTPPacketizer>> Packetizers { get; } = CreatePacketizers();
+
+        private static IDictionary<string, Func<RTPPayloadFormat, RTPPacketizerOptions, IRTPPacketizer>> CreatePacketizers()
+        {
+            var packetizers = new Dictionary<string, Func<RTPPayloadFormat, RTPPacketizerOptions, IRTPPacketizer>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var codec in RTPPayloadFormats.Packetizers)
+                packetizers[codec.Key] = codec.Value;
+            return packetizers;
+        }
+
         public void AddStreamSource(RTSPStreamSource streamSource)
         {
             if (streamSource == null)
@@ -4870,10 +4890,11 @@ namespace SharpRTSPServer
                 track.Sink = this;
                 track.StreamID = streamSource.StreamID;
 
-                // so a track reports wherever the server it has just joined does
+                // so a track reports wherever the server it has just joined does, and sends of its packetizers
                 if (track is TrackBase known)
                 {
                     known.Logger = Logger;
+                    known.Packetizers = Packetizers;
                 }
             }
 

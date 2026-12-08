@@ -54,7 +54,7 @@ namespace SharpRTSPServer.Tests
             var expected = new[]
             {
                 "AACTrack", "AMRTrack", "AV1Track", "G726Track", "H264Track", "H265Track",
-                "H266Track", "MetadataTrack", "MJpegTrack", "MP4VTrack", "OpusTrack", "PCMATrack",
+                "H266Track", "MetadataTrack", "MJpegTrack", "MP4VTrack", "OpusTrack", "PayloadFormatTrack", "PCMATrack",
                 "PCMUTrack", "ProxyTrack", "VP8Track", "VP9Track",
             };
 

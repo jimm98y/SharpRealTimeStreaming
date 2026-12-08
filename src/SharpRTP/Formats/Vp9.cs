@@ -109,9 +109,17 @@ namespace SharpRTP
             }
             else
             {
+                // B of a picture's first packet: its start - of a gap before it, packets of the picture before it lost, not of this
                 bool b = (payload[0] & 0x08) != 0;
-                if (b)
+                if (b && begun)
+                {
                     _begun = true;
+                    _unit.Broken = false;
+                }
+                else if (b)
+                {
+                    _begun = true;
+                }
                 else if (!_begun)
                     _unit.Broken = true; // of a frame whose start was lost
                 _unit.Append(payload.Slice(header));

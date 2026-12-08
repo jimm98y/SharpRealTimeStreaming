@@ -163,6 +163,30 @@ namespace SharpRTSPServer
 
         private RtpPacketsWriter _writer;
 
+        /// <summary>The packetizers of the server this track was added to, <see cref="RTSPServer.Packetizers"/>; of none, SharpRTP's.</summary>
+        internal IDictionary<string, Func<RTPPayloadFormat, RTPPacketizerOptions, IRTPPacketizer>> Packetizers { get; set; }
+
+        /// <summary>
+        /// A packetizer of the format, of the packetizers of the server this track was added to (<see cref="RTSPServer.Packetizers"/>);
+        /// of none, of SharpRTP's.
+        /// </summary>
+        /// <exception cref="NotSupportedException">Of a format of no packetizer.</exception>
+        private protected IRTPPacketizer CreatePacketizer(RTPPayloadFormat format, RTPPacketizerOptions options = null)
+        {
+            Func<RTPPayloadFormat, RTPPacketizerOptions, IRTPPacketizer> create;
+            bool found = Packetizers != null
+                ? Packetizers.TryGetValue(format.Name, out create)
+                : RTPPayloadFormats.Packetizers.TryGetValue(format.Name, out create);
+            return (found ? create(format, options) : null)
+                ?? throw new NotSupportedException($"No packetizer of {format.Name}: see {nameof(RTSPServer)}.{nameof(RTSPServer.Packetizers)}");
+        }
+
+        /// <summary>A packetizer of NAL units of the format: of H.264, H.265 and H.266, of <see cref="CreatePacketizer"/>.</summary>
+        /// <exception cref="NotSupportedException">Of a format of no packetizer, or of one not of NAL units.</exception>
+        private protected IRTPNalUnitPacketizer CreateNalUnitPacketizer(RTPPayloadFormat format) =>
+            CreatePacketizer(format) as IRTPNalUnitPacketizer
+                ?? throw new NotSupportedException($"The packetizer of {format.Name} is not an {nameof(IRTPNalUnitPacketizer)}: its track hands it NAL units");
+
         /// <summary>
         /// Where a SharpRTP packetizer writes the payloads of a frame: into these packets, of this track's payload type,
         /// and of <see cref="PayloadMTU"/> bytes at most. Asked for, and used, holding <see cref="Packetizing"/>.

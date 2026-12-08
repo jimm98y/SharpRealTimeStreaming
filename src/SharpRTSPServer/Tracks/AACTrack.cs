@@ -214,7 +214,7 @@ namespace SharpRTSPServer
                 if (FramesPerPacket <= 1)
                 {
                     // each frame a packet of its own: of its AU header, or in fragments where it does not fit
-                    var packetizer = _packetizer ??= RTPPayloadFormats.CreatePacketizer(Format());
+                    var packetizer = _packetizer ??= CreatePacketizer(Format());
                     for (int i = 0; i < samples.Count; i++)
                         Packetized(packetizer.Packetize(samples[i].Span, rtpTimestamp, writer));
                     return;
@@ -225,7 +225,7 @@ namespace SharpRTSPServer
                 bool each = FramesLayout == AACFramesLayout.HeaderBeforeEach;
                 if (_together == null || _togetherCount != samples.Count || _togetherEach != each)
                 {
-                    _together = RTPPayloadFormats.CreatePacketizer(Format(), new RTPPacketizerOptions { FramesPerPacket = samples.Count, HeaderBeforeEachFrame = each });
+                    _together = CreatePacketizer(Format(), new RTPPacketizerOptions { FramesPerPacket = samples.Count, HeaderBeforeEachFrame = each });
                     (_togetherCount, _togetherEach) = (samples.Count, each);
                 }
                 bool sent = true;

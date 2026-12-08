@@ -141,7 +141,7 @@ namespace SharpRTSPServer
             lock (Packetizing)
             {
                 // of a frame larger than a packet, cut where a start code begins, where there is one
-                var packetizer = _packetizer ??= RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat(Codec, ClockRate));
+                var packetizer = _packetizer ??= CreatePacketizer(new RTPPayloadFormat(Codec, ClockRate));
                 ReadOnlySpan<byte> frame = Joined(samples, packets).Span;
                 packets.IsKeyFrame = packetizer.IsKeyFrame(frame);
                 Packetized(packetizer.Packetize(frame, rtpTimestamp, WriterOf(packets)));

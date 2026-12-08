@@ -38,10 +38,8 @@ namespace SharpRTSPClient.Tests
     /// listening - and a fake that writes bytes down a socket cannot stand in for that.
     /// </para>
     /// <para>
-    /// Much of what is left is not ours: the payload parsers live in SharpRTSP and build a frame
-    /// object and two arrays for every frame they finish. The bar here is set to catch our own half
-    /// getting worse, and in particular to catch per-packet logging being turned back on by default
-    /// - which is what it cost on the server, and costs about the same here.
+    /// The server runs in the same process, so what it allocates sending is weighed too: the bar
+    /// catches either side getting worse.
     /// </para>
     /// </remarks>
     [TestClass]
@@ -59,19 +57,20 @@ namespace SharpRTSPClient.Tests
         /// </summary>
         /// <remarks>
         /// <para>
-        /// Measured repeatably at 635 to 643 bytes, all of it inside SharpRTSP: a frame object and
-        /// two array copies for every frame the payload parser finishes, and a boxed enumerator to
-        /// ask whether it finished one. Our own share is none: the event arguments handed to whoever
-        /// is listening are the receiving thread's own (about eighty bytes a packet before).
+        /// Measured at 2 bytes. The frames are SharpRTP's depacketizers', in buffers they reuse, handed
+        /// out of lists the client reuses; with SharpRTSP's payload parsers, which built a frame object
+        /// and two arrays a frame, it was 635 to 643. The 41 to 49 left after them were the server's:
+        /// the watchdog of its writers made again as a new thread whenever it found nothing to watch -
+        /// about fifteen a second, of this test's sixty-odd packets a second.
         /// </para>
         /// <para>
         /// The bar is well above that because this is a whole-process measurement on whatever
-        /// machine happens to run it, and well below what any of the things worth catching cost:
-        /// H264's per-packet logging, which boxes six counters a frame, came to five hundred bytes
-        /// a packet on its own.
+        /// machine happens to run it, and below what any of the things worth catching cost: the
+        /// watchdog's threads came to over forty bytes a packet here, and H264's per-packet logging,
+        /// which boxes six counters a frame, to five hundred.
         /// </para>
         /// </remarks>
-        private const int MOST_BYTES_A_PACKET = 900;
+        private const int MOST_BYTES_A_PACKET = 20;
 
         private static int FreePort()
         {

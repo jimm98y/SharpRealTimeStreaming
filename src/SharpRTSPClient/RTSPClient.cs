@@ -636,6 +636,55 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
+        /// The depacketizers this client reads tracks of, of their encoding names of any case, each made of the format of
+        /// the track it reads: at first SharpRTP's, of <see cref="RTPPayloadFormats.Depacketizers"/>. One set adds a codec,
+        /// or replaces the one of its name; one removed is a codec this client does not play. A codec added is taken of a
+        /// video, audio or application section alike, its encoding name in capitals, and its frames are reported whole by
+        /// <see cref="ReceivedData"/>. Read as the session's description is: change it before <c>Connect</c>.
+        /// </summary>
+        public IDictionary<string, Func<RTPPayloadFormat, IRTPDepacketizer>> Depacketizers { get; } = CreateDepacketizers();
+
+        private static IDictionary<string, Func<RTPPayloadFormat, IRTPDepacketizer>> CreateDepacketizers()
+        {
+            var depacketizers = new Dictionary<string, Func<RTPPayloadFormat, IRTPDepacketizer>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var codec in RTPPayloadFormats.Depacketizers)
+                depacketizers[codec.Key] = codec.Value;
+            return depacketizers;
+        }
+
+        /// <summary>
+        /// The static payload types of RFC 3551 (6), of their encoding names, clock rates and channels: of a section of no
+        /// rtpmap, the codec of its payload type.
+        /// </summary>
+        private static readonly IReadOnlyDictionary<int, (string Name, int ClockRate, int Channels)> StaticPayloadTypes = new Dictionary<int, (string, int, int)>
+        {
+            [0] = ("PCMU", 8000, 1),
+            [3] = ("GSM", 8000, 1),
+            [4] = ("G723", 8000, 1),
+            [5] = ("DVI4", 8000, 1),
+            [6] = ("DVI4", 16000, 1),
+            [7] = ("LPC", 8000, 1),
+            [8] = ("PCMA", 8000, 1),
+            [9] = ("G722", 8000, 1),
+            [10] = ("L16", 44100, 2),
+            [11] = ("L16", 44100, 1),
+            [12] = ("QCELP", 8000, 1),
+            [13] = ("CN", 8000, 1),
+            [14] = ("MPA", 90000, 1),
+            [15] = ("G728", 8000, 1),
+            [16] = ("DVI4", 11025, 1),
+            [17] = ("DVI4", 22050, 1),
+            [18] = ("G729", 8000, 1),
+            [25] = ("CELB", 90000, 1),
+            [26] = ("JPEG", 90000, 1),
+            [28] = ("NV", 90000, 1),
+            [31] = ("H261", 90000, 1),
+            [32] = ("MPV", 90000, 1),
+            [33] = ("MP2T", 90000, 1),
+            [34] = ("H263", 90000, 1),
+        };
+
+        /// <summary>
         /// Default ctor.
         /// </summary>
         public RTSPClient()
@@ -1436,8 +1485,8 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
-        /// The depacketizer of SharpRTP of a track's codec, and where its frames go; of a codec it has none of, or a format
-        /// it cannot read, neither, and the track is not one this client can play.
+        /// The depacketizer of <see cref="Depacketizers"/> of a track's codec, and where its frames go; of a codec it has none
+        /// of, or a format it cannot read, neither, and the track is not one this client can play.
         /// </summary>
         private void UseDepacketizer(ClientTrack track, string codec, int clockRate, int channels, string formatParameters)
         {
@@ -1447,7 +1496,8 @@ namespace SharpRTSPClient
                 return;
             try
             {
-                track.Depacketizer = RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat(codec, clockRate, channels, formatParameters));
+                if (Depacketizers.TryGetValue(codec, out var create))
+                    track.Depacketizer = create(new RTPPayloadFormat(codec, clockRate, channels, formatParameters));
             }
             catch (Exception ex)
             {
@@ -2090,61 +2140,26 @@ namespace SharpRTSPClient
                         fmtpPayloadNumber = fmtp.PayloadNumber;
                     }
 
-                    // some cameras are really mess with the payload type.
-                    // must check also the rtpmap for the correct format to load (sending an h265 payload when giving an h264 stream [Some Bosch camera])
+                    // Some cameras are a mess with the payload type - an H.265 stream described as H.264 [some
+                    // Bosch] - so the codec is the rtpmap's of the fmtp's payload type; of a static payload type
+                    // of none, RFC 3551's of it. Its depacketizer is the one of Depacketizers of that name.
                     string payloadName = string.Empty;
+                    int clockRate = DEFAULT_VIDEO_CLOCK_RATE;
+                    string formatParameters = null;
                     if (rtpmap != null && ((fmtpPayloadNumber > -1 && rtpmap.PayloadNumber == fmtpPayloadNumber) || fmtpPayloadNumber == -1) && rtpmap.EncodingName != null)
                     {
-                        // found a valid codec
                         payloadName = rtpmap.EncodingName.ToUpperInvariant();
-                        switch (payloadName)
-                        {
-                            // of H.265 and H.266, of a sprop-max-don-diff, each NAL unit's DONL is read
-                            case "H264":
-                            case "H265":
-                            case "H266":
-                            case "AV1":
-                            case "VP8":
-                            case "VP9":
-                            case "JPEG":
-                            case "MP4V-ES":
-                                UseDepacketizer(videoTrack, payloadName, ClockRateOf(rtpmap, DEFAULT_VIDEO_CLOCK_RATE), 1, fmtp?.FormatParameter);
-                                break;
-                            default:
-                                UseDepacketizer(videoTrack, "", 0, 1, null);
-                                break;
-                        }
-                        videoTrack.PayloadType = media.PayloadType;
+                        clockRate = ClockRateOf(rtpmap, DEFAULT_VIDEO_CLOCK_RATE);
+                        // of H.265 and H.266, of a sprop-max-don-diff, each NAL unit's DONL is read
+                        formatParameters = fmtp?.FormatParameter;
                     }
-                    else
+                    else if (StaticPayloadTypes.TryGetValue(media.PayloadType, out var known))
                     {
-                        videoTrack.PayloadType = media.PayloadType;
-                        if (media.PayloadType < 96)
-                        {
-                            // PayloadType is a static value, so we can use it to determine the codec
-                            switch (media.PayloadType)
-                            {
-                                case 26:
-                                    {
-                                        payloadName = "JPEG";
-                                        UseDepacketizer(videoTrack, payloadName, DEFAULT_VIDEO_CLOCK_RATE, 1, null);
-                                    }
-                                    break;
-                                case 33:
-                                    {
-                                        payloadName = "MP2T";
-                                        UseDepacketizer(videoTrack, payloadName, DEFAULT_VIDEO_CLOCK_RATE, 1, null);
-                                    }
-                                    break;
-                                default:
-                                    {
-                                        UseDepacketizer(videoTrack, "", 0, 1, null);
-                                        payloadName = string.Empty;
-                                    }
-                                    break;
-                            }
-                        }
+                        payloadName = known.Name;
+                        clockRate = known.ClockRate;
                     }
+                    videoTrack.PayloadType = media.PayloadType;
+                    UseDepacketizer(videoTrack, payloadName, clockRate, 1, formatParameters);
 
                     IStreamConfigurationData streamConfigurationData = null;
 
@@ -2340,118 +2355,87 @@ namespace SharpRTSPClient
                     audioTrack.Rtcp.ClockRate = ClockRateOf(rtpmap, DEFAULT_AUDIO_CLOCK_RATE);
 
                     IStreamConfigurationData streamConfigurationData = null;
+
+                    // The codec of a static payload type is RFC 3551's of it, whatever an rtpmap says; of a
+                    // dynamic one, the rtpmap's. Its depacketizer is the one of Depacketizers of that name.
+                    int clockRate = audioTrack.Rtcp.ClockRate;
+                    int channels = 1;
                     if (media.PayloadType < 96)
                     {
-                        // fixed payload type
-                        switch(media.PayloadType)
+                        if (StaticPayloadTypes.TryGetValue(media.PayloadType, out var known))
                         {
-                            case 0:
-                                audioTrack.Codec = "PCMU";
-                                UseDepacketizer(audioTrack, audioTrack.Codec, 8000, 1, null);
-                                break;
-                            case 8:
-                                audioTrack.Codec = "PCMA";
-                                UseDepacketizer(audioTrack, audioTrack.Codec, 8000, 1, null);
-                                break;
-                            case 9:
-                                // G.722 samples at 16 kHz, but its RTP clock is 8000 (RFC 3551 4.5.2): a frame a packet
-                                audioTrack.Codec = "G722";
-                                audioTrack.Rtcp.ClockRate = 8000;
-                                UseDepacketizer(audioTrack, audioTrack.Codec, 8000, 1, null);
-                                break;
-                            default:
-                                audioTrack.Codec = "";
-                                UseDepacketizer(audioTrack, "", 0, 1, null);
-                                break;
+                            audioTrack.Codec = known.Name;
+                            // of G.722, a clock of 8000 though it samples at 16 kHz (RFC 3551 4.5.2)
+                            clockRate = audioTrack.Rtcp.ClockRate = known.ClockRate;
+                            channels = known.Channels;
+                        }
+                        else
+                        {
+                            audioTrack.Codec = "";
                         }
                     }
                     else
                     {
-                        // dynamic payload type
                         audioTrack.Codec = rtpmap?.EncodingName?.ToUpperInvariant() ?? string.Empty;
-                        int clockRate = ClockRateOf(rtpmap, DEFAULT_AUDIO_CLOCK_RATE);
-                        int channels = int.TryParse(rtpmap?.EncodingParameters, out int count) && count > 0 ? count : 1;
-                        UseDepacketizer(audioTrack, "", 0, 1, null);
-                        switch(audioTrack.Codec)
-                        {
-                            // Create AAC RTP Parser
-                            // Example fmtp is "96 profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1490"
-                            // Example fmtp is ""96 streamtype=5;profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1210"
-                            case "MPEG4-GENERIC":
-                                {
-                                    // of AAC, of its AU headers of either mode
-                                    string mode = fmtp?["mode"]?.ToLowerInvariant();
-                                    if (mode == "aac-hbr" || mode == "aac-lbr")
-                                        UseDepacketizer(audioTrack, audioTrack.Codec, clockRate, channels, fmtp.FormatParameter);
-                                }
-                                break;
-                            case "PCMA":
-                            case "PCMU":
-                            case "G722":
-                                UseDepacketizer(audioTrack, audioTrack.Codec, clockRate, channels, null);
-                                break;
-                            case "AMR":
-                            case "AMR-WB":
-                                // octet-aligned or bandwidth-efficient, as the fmtp says
-                                UseDepacketizer(audioTrack, audioTrack.Codec, clockRate, 1, fmtp?.FormatParameter);
-                                break;
-                            case "OPUS":
-                                UseDepacketizer(audioTrack, audioTrack.Codec, clockRate, channels, fmtp?.FormatParameter);
+                        channels = int.TryParse(rtpmap?.EncodingParameters, out int count) && count > 0 ? count : 1;
+                    }
 
-                                try
-                                {
-                                    // Even without an fmtp: whether it is stereo has a default too.
-                                    streamConfigurationData = OpusStreamConfigurationData.Parse(fmtp?.FormatParameter);
-                                }
-                                catch (FormatException ex)
-                                {
-                                    // As for the video: a malformed fmtp is no reason not to play the stream.
-                                    _logger.LogWarning(ex,
-                                        "Ignoring the format parameters of the audio stream, they could not be read: {formatParameter}",
-                                        fmtp?.FormatParameter);
-                                    streamConfigurationData = new UnparsedStreamConfigurationData(fmtp?.FormatParameter);
-                                }
-                                break;
-                            case "G726-16":
-                            case "G726-24":
-                            case "G726-32":
-                            case "G726-40":
-                                // The payload is the ADPCM and nothing else - no header, no framing.
-                                // What a decoder needs in order to read it is the rate, which is in
-                                // the codec name and is reported to the caller as part of it.
-                                UseDepacketizer(audioTrack, audioTrack.Codec, clockRate, 1, null);
-                                break;
-                            case "AAL2-G726-16":
-                            case "AAL2-G726-24":
-                            case "AAL2-G726-32":
-                            case "AAL2-G726-40":
-                                // The same ADPCM, its codewords packed from each octet's most significant bit
-                                // (ITU-T I.366.2): packed again as G726-* packs them, and reported as G726-*, so
-                                // that a caller reads the one layout whichever the server sends.
-                                UseDepacketizer(audioTrack, audioTrack.Codec, clockRate, 1, null);
-                                if (audioTrack.Depacketizer != null)
-                                    audioTrack.Codec = audioTrack.Codec.Substring("AAL2-".Length);
-                                break;
-                        }
-                        if (audioTrack.Codec == "MPEG4-GENERIC" && audioTrack.Depacketizer != null)
-                        {
-                            audioTrack.Codec = "AAC";
-                            // The config gives the index, and the frequency itself only of an index of 15: of the
-                            // others it is derived here rather than handing callers a meaningless value.
-                            var config = ReadAudioSpecificConfig(fmtp?["config"]);
-                            int samplingFrequency = config.SamplingFrequency > 0
-                                ? config.SamplingFrequency
-                                : AACStreamConfigurationData.GetSamplingFrequency(config.FrequencyIndex);
+                    if (audioTrack.Codec == "MPEG4-GENERIC")
+                    {
+                        // of AAC, of its AU headers of either mode: of another mode, none
+                        // Example fmtp is "96 profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1490"
+                        string mode = fmtp?["mode"]?.ToLowerInvariant();
+                        if (mode == "aac-hbr" || mode == "aac-lbr")
+                            UseDepacketizer(audioTrack, audioTrack.Codec, clockRate, channels, fmtp.FormatParameter);
+                        else
+                            UseDepacketizer(audioTrack, "", 0, 1, null);
+                    }
+                    else
+                    {
+                        UseDepacketizer(audioTrack, audioTrack.Codec, clockRate, channels, fmtp?.FormatParameter);
+                    }
 
-                            streamConfigurationData = new AACStreamConfigurationData()
-                            {
-                                Fmtp = fmtp?.FormatParameter,
-                                ObjectType = config.ObjectType,
-                                FrequencyIndex = config.FrequencyIndex,
-                                SamplingFrequency = samplingFrequency,
-                                ChannelConfiguration = config.ChannelConfiguration
-                            };
+                    if (audioTrack.Codec == "OPUS" && audioTrack.Depacketizer != null)
+                    {
+                        try
+                        {
+                            // Even without an fmtp: whether it is stereo has a default too.
+                            streamConfigurationData = OpusStreamConfigurationData.Parse(fmtp?.FormatParameter);
                         }
+                        catch (FormatException ex)
+                        {
+                            // As for the video: a malformed fmtp is no reason not to play the stream.
+                            _logger.LogWarning(ex,
+                                "Ignoring the format parameters of the audio stream, they could not be read: {formatParameter}",
+                                fmtp?.FormatParameter);
+                            streamConfigurationData = new UnparsedStreamConfigurationData(fmtp?.FormatParameter);
+                        }
+                    }
+                    else if (audioTrack.Codec.StartsWith("AAL2-G726-", StringComparison.Ordinal) && audioTrack.Depacketizer != null)
+                    {
+                        // The ADPCM of G.726, its codewords packed from each octet's most significant bit (ITU-T
+                        // I.366.2): packed again as G726-* packs them, and reported as G726-*, so that a caller
+                        // reads the one layout whichever the server sends.
+                        audioTrack.Codec = audioTrack.Codec.Substring("AAL2-".Length);
+                    }
+                    else if (audioTrack.Codec == "MPEG4-GENERIC" && audioTrack.Depacketizer != null)
+                    {
+                        audioTrack.Codec = "AAC";
+                        // The config gives the index, and the frequency itself only of an index of 15: of the
+                        // others it is derived here rather than handing callers a meaningless value.
+                        var config = ReadAudioSpecificConfig(fmtp?["config"]);
+                        int samplingFrequency = config.SamplingFrequency > 0
+                            ? config.SamplingFrequency
+                            : AACStreamConfigurationData.GetSamplingFrequency(config.FrequencyIndex);
+
+                        streamConfigurationData = new AACStreamConfigurationData()
+                        {
+                            Fmtp = fmtp?.FormatParameter,
+                            ObjectType = config.ObjectType,
+                            FrequencyIndex = config.FrequencyIndex,
+                            SamplingFrequency = samplingFrequency,
+                            ChannelConfiguration = config.ChannelConfiguration
+                        };
                     }
 
                     // Send the SETUP RTSP command if we have a matching Payload Decoder
@@ -2547,7 +2531,12 @@ namespace SharpRTSPClient
                     // Nothing here reads what is inside a document, so the packets are put back
                     // together and handed over as they are. What says where one ends is the marker
                     // bit, since this kind of payload has no framing of its own.
-                    UseDepacketizer(track, "vnd.onvif.metadata", track.Rtcp.ClockRate, 1, null);
+                    // Of a codec of Depacketizers, its depacketizer; of another, the packets put back together and
+                    // handed over as they are - metadata of ONVIF's, framed of the marker, as SharpRTP frames them.
+                    if (track.Codec.Length > 0 && Depacketizers.ContainsKey(track.Codec))
+                        UseDepacketizer(track, track.Codec.ToUpperInvariant(), track.Rtcp.ClockRate, 1, (media.Attributs.FirstOrDefault(x => x.Key == "fmtp") as AttributFmtp)?.FormatParameter);
+                    else
+                        UseDepacketizer(track, "vnd.onvif.metadata", track.Rtcp.ClockRate, 1, null);
 
                     // Whether this client wants the track at all, before anything is bound for it.
                     if (!IsWanted(track, track.Codec, media.PayloadType, SectionIndexOf(sdpData, media)))

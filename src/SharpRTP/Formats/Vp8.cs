@@ -96,9 +96,13 @@ namespace SharpRTP
             }
             else
             {
-                // S of partition 0: the frame's start
+                // S of partition 0: the frame's start - of a gap before it, packets of the frame before it lost, not of this
                 if ((payload[0] & 0x1F) == 0x10)
+                {
                     _begun = true;
+                    if (begun)
+                        _unit.Broken = false;
+                }
                 else if (!_begun)
                     _unit.Broken = true; // of a frame whose start was lost
                 _unit.Append(payload.Slice(header));

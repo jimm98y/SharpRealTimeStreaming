@@ -122,10 +122,14 @@ namespace SharpRTP.Tests
             Assert.IsTrue(packets[last].Marker);
             packets.RemoveAt(last);
             var sink = Receive(codec, packets);
-            // of the gap, the next frame's start may be lost too: dropped as well
-            Assert.AreEqual(2, sink.Lost, codec);
-            Assert.AreEqual(1, sink.Frames.Count, codec);
-            CollectionAssert.AreEqual(frames[2], sink.Frames[0].Data);
+            // of the gap, the next frame's start may be lost too: of H.264, H.265 and AV1, whose packets do not say where
+            // a frame starts, dropped as well; of VP8 and VP9, whose first packet of a frame says so, kept
+            bool startSaid = codec == "VP8" || codec == "VP9";
+            Assert.AreEqual(startSaid ? 1 : 2, sink.Lost, codec);
+            Assert.AreEqual(startSaid ? 2 : 1, sink.Frames.Count, codec);
+            if (startSaid)
+                CollectionAssert.AreEqual(frames[1], sink.Frames[0].Data);
+            CollectionAssert.AreEqual(frames[2], sink.Frames[sink.Frames.Count - 1].Data);
         }
 
         [TestMethod]
