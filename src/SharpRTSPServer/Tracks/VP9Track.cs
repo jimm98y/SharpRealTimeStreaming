@@ -152,7 +152,7 @@ namespace SharpRTSPServer
             lock (Packetizing)
             {
                 // of a payload descriptor of a 15 bit picture ID, of a key frame its size
-                var packetizer = _packetizer ??= RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat(Codec, VideoClock));
+                var packetizer = _packetizer ??= CreatePacketizer(new RTPPayloadFormat(Codec, VideoClock));
                 ReadOnlySpan<byte> frame = Superframe(samples, packets).Span;
                 if (FrameHeader.TryRead(frame, out FrameHeader header) && header.IsKeyFrame)
                     _seenProfile = header.Profile;

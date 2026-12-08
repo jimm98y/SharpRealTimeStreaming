@@ -95,7 +95,7 @@ namespace SharpRTSPServer
 
             lock (Packetizing)
             {
-                var packetizer = _packetizer ??= RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat(Codec, 90000));
+                var packetizer = _packetizer ??= CreatePacketizer(new RTPPayloadFormat(Codec, 90000));
                 if (!packetizer.Packetize(jpegImage, rtpTimestamp, WriterOf(packets)))
                 {
                     // of an image RFC 2435 cannot carry, why, where its markers say

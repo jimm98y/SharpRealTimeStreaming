@@ -20,6 +20,7 @@
 // SOFTWARE.
 
 using Rtsp.Rtp;
+using SharpRTP;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -33,7 +34,7 @@ namespace SharpRTSPClient.Tests
     /// VP9 taken apart by the server's track and put back together by the client.
     /// </summary>
     [TestClass]
-    public sealed class VP9PayloadTests
+    public sealed class VP9DepacketizerTests
     {
         /// <summary>A profile 0 key frame of 320x240, then filler.</summary>
         private static byte[] KeyFrame(int length)
@@ -80,22 +81,34 @@ namespace SharpRTSPClient.Tests
             return result;
         }
 
-        /// <summary>The frames of each picture the payload hands up, copied out before they are released.</summary>
-        private static List<List<byte[]>> Depacketize(VP9Payload payload, IEnumerable<byte[]> packets)
+        /// <summary>The frames SharpRTP's depacketizer makes whole of each packet, the packet's RTP header read as the client reads it.</summary>
+        private static List<List<byte[]>> FramesOf(IRTPDepacketizer depacketizer, IEnumerable<byte[]> packets)
         {
-            var pictures = new List<List<byte[]>>();
-
+            var sink = new Frames();
+            var framesOf = new List<List<byte[]>>();
             foreach (byte[] packet in packets)
             {
-                using RawMediaFrame frame = payload.ProcessPacket(new RtpPacket(packet));
-                if (frame.Any())
-                {
-                    pictures.Add(frame.Data.Select(d => d.ToArray()).ToList());
-                }
+                var rtp = new RtpPacket(packet);
+                depacketizer.Depacketize(rtp.Payload, (ushort)rtp.SequenceNumber, rtp.Timestamp, rtp.IsMarker, sink);
+                if (sink.Received.Count > 0)
+                    framesOf.Add(new List<byte[]>(sink.Received));
+                sink.Received.Clear();
             }
-
-            return pictures;
+            return framesOf;
         }
+
+        private sealed class Frames : IRTPFrameSink
+        {
+            public readonly List<byte[]> Received = new List<byte[]>();
+
+            public void Frame(byte[] buffer, int offset, int count, uint timestamp) => Received.Add(buffer.AsSpan(offset, count).ToArray());
+
+            public void Lost()
+            {
+            }
+        }
+
+        private static List<List<byte[]>> Depacketize(IRTPDepacketizer depacketizer, IEnumerable<byte[]> packets) => FramesOf(depacketizer, packets);
 
         [TestMethod]
         public void AFrameCutIntoManyPacketsComesBackWhole()
@@ -107,7 +120,7 @@ namespace SharpRTSPClient.Tests
             var packets = Packetize(track, 3000, key).Concat(Packetize(track, 6000, inter)).ToList();
             Assert.IsGreaterThan(10, packets.Count, "the frames should have been cut up");
 
-            var pictures = Depacketize(new VP9Payload(), packets);
+            var pictures = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP9", 90000)), packets);
 
             Assert.HasCount(2, pictures);
             Assert.HasCount(1, pictures[0]);
@@ -122,7 +135,7 @@ namespace SharpRTSPClient.Tests
             byte[] key = KeyFrame(100);
             byte[] inter = InterFrame(80);
 
-            var pictures = Depacketize(new VP9Payload(), Packetize(track, 3000, key, inter));
+            var pictures = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP9", 90000)), Packetize(track, 3000, key, inter));
 
             // sent as a superframe (VP9 Annex B), a decoder is given the frames and the index of their sizes
             Assert.HasCount(1, pictures);
@@ -143,7 +156,7 @@ namespace SharpRTSPClient.Tests
                 .Concat(Packetize(track, 12000, InterFrame(100)))
                 .ToList();
 
-            var pictures = Depacketize(new VP9Payload(), packets);
+            var pictures = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP9", 90000)), packets);
 
             Assert.HasCount(2, pictures, "a decoder can do nothing with what comes before a key frame");
             Assert.AreEqual(0x82, pictures[0][0][0], "and the first it is given is the key frame");
@@ -158,17 +171,34 @@ namespace SharpRTSPClient.Tests
             var second = Packetize(track, 6000, InterFrame(1000));
             var third = Packetize(track, 9000, InterFrame(100));
 
+            second.RemoveAt(2);
+
+            var pictures = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP9", 90000)), first.Concat(second).Concat(third));
+
+            // The broken picture goes; the one after it is whole, and concealing the one it refers to
+            // is the decoder's business.
+            Assert.HasCount(2, pictures, "the broken inter frame goes, the whole pictures around it do not");
+            Assert.AreEqual(0x82, pictures[0][0][0]);
+            Assert.AreEqual(100, pictures[1][0].Length);
+        }
+
+        [TestMethod]
+        public void AfterAKeyFrameThatLostAPacketNothingIsHandedUpUntilTheNext()
+        {
+            var track = new SharpRTSPServer.VP9Track { PacketMTU = 200 };
+
+            var first = Packetize(track, 3000, KeyFrame(1000));
+            var second = Packetize(track, 6000, InterFrame(1000));
+            var third = Packetize(track, 9000, KeyFrame(100));
+
             first.RemoveAt(2);
 
-            var pictures = Depacketize(new VP9Payload(), first.Concat(second).Concat(third));
+            var pictures = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP9", 90000)), first.Concat(second).Concat(third));
 
-            // The first picture ends with a marker and no frame in it, which is no picture at all;
-            // the others follow from a key frame the decoder never had, but they are whole and
-            // concealing that is the decoder's business.
-            Assert.HasCount(2, pictures, "the broken key frame goes, the whole pictures after it do not");
-            Assert.AreEqual(1000, pictures[0][0].Length);
-            Assert.AreEqual(0x86, pictures[0][0][0]);
-            Assert.AreEqual(100, pictures[1][0].Length);
+            // of no key frame, a decoder can do nothing with what refers to one: the next key frame is the first
+            byte[] picture = Assert.ContainsSingle(Assert.ContainsSingle(pictures));
+            Assert.AreEqual(100, picture.Length);
+            Assert.AreEqual(0x82, picture[0]);
         }
 
         [TestMethod]
@@ -184,7 +214,7 @@ namespace SharpRTSPClient.Tests
             // the last packet of the first picture is lost, and with it the marker and the E bit
             first.RemoveAt(first.Count - 1);
 
-            var pictures = Depacketize(new VP9Payload(), first.Concat(second));
+            var pictures = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP9", 90000)), first.Concat(second));
             Assert.HasCount(1, pictures);
             CollectionAssert.AreEqual(next, pictures[0][0]);
         }
@@ -192,30 +222,43 @@ namespace SharpRTSPClient.Tests
         [TestMethod]
         public void TheDescriptorIsReadInEitherMode()
         {
-            // flexible, picture ID of 7 bits, layer indices, two reference diffs, B and E
-            byte[] flexible = { 0xFC, 0x05, 0x02, 0x03, 0x02 };
-            Assert.IsTrue(VP9Payload.TryReadDescriptor(flexible.Concat(new byte[] { 0xAA }).ToArray(), out var d));
-            Assert.AreEqual(5, d.Length);
-            Assert.IsTrue(d.InterPicturePredicted);
-            Assert.AreEqual(1, d.SpatialId);
+            // a key frame's uncompressed header, then an inter frame's, after each descriptor
+            byte[] key = { 0x82, 0x49, 0x83, 0x42, 0x20, 0x13, 0xF0, 0x0E, 0xF0, 0xAA };
+            byte[] inter = { 0x86, 0xBB };
+            ushort sequence = 1;
+            byte[] Packet(byte[] descriptor, byte[] frame) =>
+                new byte[] { 0x80, 0xE0, 0, (byte)sequence, 0, 0, 0x0B, (byte)(0xB8 + sequence++), 0, 0, 0, 1 }.Concat(descriptor).Concat(frame).ToArray();
 
-            // non-flexible, 15 bit picture ID, layer indices and TL0PICIDX, and an SS of two spatial
-            // layers with their sizes and a picture group of one picture with one reference
+            // flexible: a picture ID of 7 bits, layer indices, B and E; the inter frame of a reference diff
+            var flexible = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP9", 90000)), new[]
+            {
+                Packet(new byte[] { 0xBC, 0x05, 0x00 }, key),
+                Packet(new byte[] { 0xFC, 0x06, 0x00, 0x02 }, inter),
+            });
+            Assert.HasCount(2, flexible);
+            CollectionAssert.AreEqual(key, Assert.ContainsSingle(flexible[0]));
+            CollectionAssert.AreEqual(inter, Assert.ContainsSingle(flexible[1]));
+
+            // non-flexible, 15 bit picture ID, layer indices and TL0PICIDX, and an SS of one spatial layer with its
+            // size and a picture group of one picture with one reference
             byte[] nonFlexible =
             {
                 0xAE, 0x81, 0x23, 0x00, 0x07,
-                0x38, 0x01, 0x40, 0x00, 0xB4, 0x02, 0x80, 0x01, 0x68,
+                0x18, 0x01, 0x40, 0x00, 0xB4,
                 0x01, 0x04, 0x01,
             };
-            Assert.IsTrue(VP9Payload.TryReadDescriptor(nonFlexible.Concat(new byte[] { 0xAA }).ToArray(), out d));
-            Assert.AreEqual(nonFlexible.Length, d.Length);
-            Assert.IsTrue(d.StartOfFrame);
-            Assert.IsTrue(d.EndOfFrame);
-            Assert.IsFalse(d.InterPicturePredicted);
+            var pictures = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP9", 90000)), new[] { Packet(nonFlexible, key) });
+            CollectionAssert.AreEqual(key, Assert.ContainsSingle(Assert.ContainsSingle(pictures)));
+        }
 
-            // a descriptor that says more follows than there is
-            Assert.IsFalse(VP9Payload.TryReadDescriptor(new byte[] { 0x80 }, out _));
-            Assert.IsFalse(VP9Payload.TryReadDescriptor(new byte[] { 0x92, 0x01 }, out _));
+        [TestMethod]
+        public void ADescriptorThatSaysMoreFollowsThanThereIsIsNoFrame()
+        {
+            foreach (byte[] payload in new[] { new byte[] { 0x80 }, new byte[] { 0x92, 0x01 } })
+            {
+                byte[] packet = new byte[] { 0x80, 0xE0, 0, 1, 0, 0, 0x0B, 0xB8, 0, 0, 0, 1 }.Concat(payload).ToArray();
+                Assert.IsEmpty(Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP9", 90000)), new[] { packet }), BitConverter.ToString(payload));
+            }
         }
 
         private static int FreePort()

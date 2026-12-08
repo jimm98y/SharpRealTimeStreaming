@@ -20,6 +20,7 @@
 // SOFTWARE.
 
 using Rtsp.Rtp;
+using SharpRTP;
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
@@ -36,7 +37,7 @@ namespace SharpRTSPClient.Tests
     /// up here, and of real ones - vp8.ivf, 30 frames of 320x240 of Media Foundation's encoder.
     /// </summary>
     [TestClass]
-    public sealed class VP8PayloadTests
+    public sealed class VP8DepacketizerTests
     {
         /// <summary>A key frame of 320x240 - its frame tag, start code and size - then filler.</summary>
         private static byte[] KeyFrame(int length)
@@ -98,23 +99,39 @@ namespace SharpRTSPClient.Tests
             return result;
         }
 
-        /// <summary>The frames the payload hands up, copied out before they are released.</summary>
-        private static List<byte[]> Depacketize(VP8Payload payload, IEnumerable<byte[]> packets)
+        /// <summary>The frames SharpRTP's depacketizer makes whole of each packet, the packet's RTP header read as the client reads it.</summary>
+        private static List<List<byte[]>> FramesOf(IRTPDepacketizer depacketizer, IEnumerable<byte[]> packets)
         {
-            var frames = new List<byte[]>();
-
+            var sink = new Frames();
+            var framesOf = new List<List<byte[]>>();
             foreach (byte[] packet in packets)
             {
-                using RawMediaFrame frame = payload.ProcessPacket(new RtpPacket(packet));
-                if (frame.Any())
-                {
-                    Assert.AreEqual(1, frame.Data.Count(), "a VP8 frame is handed up as one");
-                    frames.Add(frame.Data.First().ToArray());
-                }
+                var rtp = new RtpPacket(packet);
+                depacketizer.Depacketize(rtp.Payload, (ushort)rtp.SequenceNumber, rtp.Timestamp, rtp.IsMarker, sink);
+                if (sink.Received.Count > 0)
+                    framesOf.Add(new List<byte[]>(sink.Received));
+                sink.Received.Clear();
             }
-
-            return frames;
+            return framesOf;
         }
+
+        private sealed class Frames : IRTPFrameSink
+        {
+            public readonly List<byte[]> Received = new List<byte[]>();
+
+            public void Frame(byte[] buffer, int offset, int count, uint timestamp) => Received.Add(buffer.AsSpan(offset, count).ToArray());
+
+            public void Lost()
+            {
+            }
+        }
+
+        private static List<byte[]> Depacketize(IRTPDepacketizer depacketizer, IEnumerable<byte[]> packets) =>
+            FramesOf(depacketizer, packets).Select(frames =>
+            {
+                Assert.HasCount(1, frames, "a VP8 frame is handed up as one");
+                return frames[0];
+            }).ToList();
 
         [TestMethod]
         public void AFrameCutIntoManyPacketsComesBackWhole()
@@ -126,7 +143,7 @@ namespace SharpRTSPClient.Tests
             var packets = Packetize(track, 3000, key).Concat(Packetize(track, 6000, inter)).ToList();
             Assert.IsGreaterThan(10, packets.Count, "the frames should have been cut up");
 
-            var frames = Depacketize(new VP8Payload(), packets);
+            var frames = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP8", 90000)), packets);
 
             Assert.HasCount(2, frames);
             CollectionAssert.AreEqual(key, frames[0], "the descriptors should be gone and nothing else");
@@ -144,7 +161,7 @@ namespace SharpRTSPClient.Tests
             var packets = frames.SelectMany((f, i) => Packetize(track, (uint)(i * 3000), f)).ToList();
             Assert.IsGreaterThan(frames.Count, packets.Count, "the key frame, at least, should have been cut up");
 
-            var received = Depacketize(new VP8Payload(), packets);
+            var received = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP8", 90000)), packets);
 
             Assert.HasCount(frames.Count, received);
             for (int i = 0; i < frames.Count; i++)
@@ -164,7 +181,7 @@ namespace SharpRTSPClient.Tests
                 .Concat(Packetize(track, 12000, InterFrame(100)))
                 .ToList();
 
-            var frames = Depacketize(new VP8Payload(), packets);
+            var frames = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP8", 90000)), packets);
 
             Assert.HasCount(2, frames, "a decoder can do nothing with what comes before a key frame");
             Assert.AreEqual(0x10, frames[0][0], "and the first it is given is the key frame");
@@ -181,7 +198,7 @@ namespace SharpRTSPClient.Tests
 
             first.RemoveAt(2);
 
-            var frames = Depacketize(new VP8Payload(), first.Concat(second).Concat(third));
+            var frames = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP8", 90000)), first.Concat(second).Concat(third));
 
             Assert.HasCount(2, frames, "the broken frame goes, the whole frames after it do not");
             Assert.AreEqual(1000, frames[0].Length);
@@ -200,7 +217,7 @@ namespace SharpRTSPClient.Tests
             // the last packet of the first frame is lost, and with it the marker
             first.RemoveAt(first.Count - 1);
 
-            var frames = Depacketize(new VP8Payload(), first.Concat(second));
+            var frames = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP8", 90000)), first.Concat(second));
             Assert.HasCount(1, frames);
             CollectionAssert.AreEqual(next, frames[0]);
         }
@@ -216,7 +233,7 @@ namespace SharpRTSPClient.Tests
             // the first packet of the second frame, of S, is lost
             second.RemoveAt(0);
 
-            var frames = Depacketize(new VP8Payload(), first.Concat(second));
+            var frames = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP8", 90000)), first.Concat(second));
             Assert.HasCount(1, frames, "what follows a lost start is no frame");
             Assert.AreEqual(1000, frames[0].Length);
         }
@@ -224,25 +241,31 @@ namespace SharpRTSPClient.Tests
         [TestMethod]
         public void TheDescriptorIsReadOfEveryField()
         {
+            // a key frame's tag and start code, after each descriptor
+            byte[] key = { 0x10, 0x02, 0x00, 0x9D, 0x01, 0x2A, 0x40, 0x01, 0xF0, 0x00, 0xAA };
+            ushort sequence = 1;
+            byte[] Packet(byte[] descriptor) =>
+                new byte[] { 0x80, 0xE0, 0, (byte)sequence++, 0, 0, 0x0B, 0xB8, 0, 0, 0, 1 }.Concat(descriptor).Concat(key).ToArray();
+            List<byte[]> Of(byte[] descriptor) => Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP8", 90000)), new[] { Packet(descriptor) });
+
             // no X: one byte
-            Assert.IsTrue(VP8Payload.TryReadDescriptor(new byte[] { 0x10, 0xAA }, out var d));
-            Assert.AreEqual(1, d.Length);
-            Assert.IsTrue(d.StartOfFrame);
-
+            CollectionAssert.AreEqual(key, Assert.ContainsSingle(Of(new byte[] { 0x10 })));
             // X, a picture ID of 7 bits, TL0PICIDX, TID and KEYIDX
-            Assert.IsTrue(VP8Payload.TryReadDescriptor(new byte[] { 0x90, 0xF0, 0x05, 0x01, 0x40, 0xAA }, out d));
-            Assert.AreEqual(5, d.Length);
-            Assert.IsTrue(d.StartOfFrame);
+            CollectionAssert.AreEqual(key, Assert.ContainsSingle(Of(new byte[] { 0x90, 0xF0, 0x05, 0x01, 0x40 })));
+            // X and a picture ID of 15 bits
+            CollectionAssert.AreEqual(key, Assert.ContainsSingle(Of(new byte[] { 0x90, 0x80, 0x81, 0x23 })));
+            // S of a partition other than 0: not a frame's start
+            Assert.IsEmpty(Of(new byte[] { 0x91, 0x80, 0x81, 0x23 }));
+        }
 
-            // X, a picture ID of 15 bits, and S of a partition other than 0: not a frame's start
-            Assert.IsTrue(VP8Payload.TryReadDescriptor(new byte[] { 0x91, 0x80, 0x81, 0x23, 0xAA }, out d));
-            Assert.AreEqual(4, d.Length);
-            Assert.IsFalse(d.StartOfFrame);
-
-            // a descriptor that says more follows than there is
-            Assert.IsFalse(VP8Payload.TryReadDescriptor(new byte[] { 0x80 }, out _));
-            Assert.IsFalse(VP8Payload.TryReadDescriptor(new byte[] { 0x90, 0x80 }, out _));
-            Assert.IsFalse(VP8Payload.TryReadDescriptor(new byte[] { 0x90, 0x80, 0x80 }, out _));
+        [TestMethod]
+        public void ADescriptorThatSaysMoreFollowsThanThereIsIsNoFrame()
+        {
+            foreach (byte[] payload in new[] { new byte[] { 0x80 }, new byte[] { 0x90, 0x80 }, new byte[] { 0x90, 0x80, 0x80 } })
+            {
+                byte[] packet = new byte[] { 0x80, 0xE0, 0, 1, 0, 0, 0x0B, 0xB8, 0, 0, 0, 1 }.Concat(payload).ToArray();
+                Assert.IsEmpty(Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP8", 90000)), new[] { packet }), BitConverter.ToString(payload));
+            }
         }
 
         private static int FreePort()

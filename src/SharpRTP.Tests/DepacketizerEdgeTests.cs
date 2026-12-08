@@ -14,7 +14,7 @@ namespace SharpRTP.Tests
         [TestMethod]
         public void AnAccessUnitOfH264OfAPacketLostIsDropped()
         {
-            var depacketizer = new H26xDepacketizer(H26xCodec.H264);
+            var depacketizer = new H264Depacketizer();
             byte[] FuA(byte position, byte fill) => new byte[] { 0x7C, (byte)(position | 5), fill, fill };
 
             Assert.AreEqual(AccessUnitState.Incomplete, depacketizer.Add(FuA(0x80, 1), 10, 3000, false));
@@ -85,6 +85,28 @@ namespace SharpRTP.Tests
 
             // a first packet of S of a partition not 0: the frame's start lost
             Assert.AreEqual(AccessUnitState.Lost, depacketizer.Add(new byte[] { 0x91, 0x80, 0x80, 4, 1 }, 16, 15000, true));
+        }
+
+        [TestMethod]
+        public void AFrameAfterOneWhoseLastPacketWasLostIsKept()
+        {
+            // the gap is the frame before's: of a first packet of S of partition 0, or of B, the next frame is whole
+            var vp8 = new Vp8Depacketizer();
+            // of a picture ID of 7 bits
+            Assert.AreEqual(AccessUnitState.Incomplete, vp8.Add(new byte[] { 0x90, 0x80, 0x00, 1, 1 }, 10, 3000, false));
+            // 11, the marker, lost: the frame dropped as the next begins
+            Assert.AreEqual(AccessUnitState.Lost, vp8.Add(new byte[] { 0x90, 0x80, 0x01, 2, 7 }, 12, 6000, false));
+            Assert.AreEqual(AccessUnitState.Complete, vp8.Add(new byte[] { 0x80, 0x80, 0x01, 8 }, 13, 6000, true));
+            CollectionAssert.AreEqual(new byte[] { 2, 7, 8 }, Frame(vp8));
+
+            var vp9 = new Vp9Depacketizer();
+            Assert.AreEqual(AccessUnitState.Incomplete, vp9.Add(new byte[] { 0x88, 0x80, 1, 1 }, 10, 3000, false));
+            Assert.AreEqual(AccessUnitState.Lost, vp9.Add(new byte[] { 0x88, 0x80, 2, 7 }, 12, 6000, false));
+            Assert.AreEqual(AccessUnitState.Complete, vp9.Add(new byte[] { 0x84, 0x80, 2, 8 }, 13, 6000, true));
+            CollectionAssert.AreEqual(new byte[] { 7, 8 }, Frame(vp9));
+
+            // a gap before a packet not a frame's start: its start lost, the frame dropped
+            Assert.AreEqual(AccessUnitState.Lost, vp9.Add(new byte[] { 0x84, 0x80, 3, 9 }, 15, 9000, true));
         }
     }
 }

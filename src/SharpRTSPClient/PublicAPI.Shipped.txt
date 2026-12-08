@@ -12,15 +12,6 @@ override SharpRTSPClient.SimpleDataEventArgs.ToString() -> string
 override SharpRTSPClient.TrackOffer.ToString() -> string
 override SharpRTSPClient.UnparsedStreamConfigurationData.ToString() -> string
 override SharpRTSPClient.VP9StreamConfigurationData.ToString() -> string
-Rtsp.Rtp.MarkerFramedPayload
-Rtsp.Rtp.MarkerFramedPayload.MarkerFramedPayload() -> void
-Rtsp.Rtp.MarkerFramedPayload.ProcessPacket(Rtsp.Rtp.RtpPacket packet) -> Rtsp.Rtp.RawMediaFrame
-Rtsp.Rtp.OpusPayload
-Rtsp.Rtp.OpusPayload.OpusPayload() -> void
-Rtsp.Rtp.OpusPayload.OpusPayload(System.Buffers.MemoryPool<byte> memoryPool) -> void
-Rtsp.Rtp.VP9Payload
-Rtsp.Rtp.VP9Payload.ProcessPacket(Rtsp.Rtp.RtpPacket packet) -> Rtsp.Rtp.RawMediaFrame
-Rtsp.Rtp.VP9Payload.VP9Payload(Microsoft.Extensions.Logging.ILogger<Rtsp.Rtp.VP9Payload> logger = null, System.Buffers.MemoryPool<byte> memoryPool = null) -> void
 SharpRTSPClient.AACStreamConfigurationData
 SharpRTSPClient.AACStreamConfigurationData.AACStreamConfigurationData() -> void
 SharpRTSPClient.AACStreamConfigurationData.AACStreamConfigurationData(int objectType, int frequencyIndex, int samplingFrequency, int channelConfiguration) -> void
@@ -358,9 +349,6 @@ static SharpRTSPClient.VP9StreamConfigurationData.Parse(string formatParameter) 
 virtual SharpRTSPClient.RTSPClient.Dispose(bool disposing) -> void
 virtual SharpRTSPClient.RTSPClient.PrepareSrtpContext(Rtsp.Sdp.Media media) -> SharpSRTP.SRTP.SrtpSessionContext
 override SharpRTSPClient.VP8StreamConfigurationData.ToString() -> string
-Rtsp.Rtp.VP8Payload
-Rtsp.Rtp.VP8Payload.ProcessPacket(Rtsp.Rtp.RtpPacket packet) -> Rtsp.Rtp.RawMediaFrame
-Rtsp.Rtp.VP8Payload.VP8Payload(Microsoft.Extensions.Logging.ILogger<Rtsp.Rtp.VP8Payload> logger = null, System.Buffers.MemoryPool<byte> memoryPool = null) -> void
 SharpRTSPClient.VP8StreamConfigurationData
 SharpRTSPClient.VP8StreamConfigurationData.Fmtp.get -> string
 SharpRTSPClient.VP8StreamConfigurationData.Fmtp.set -> void
@@ -370,3 +358,4 @@ SharpRTSPClient.VP8StreamConfigurationData.MaxFrameSize.get -> int
 SharpRTSPClient.VP8StreamConfigurationData.MaxFrameSize.set -> void
 SharpRTSPClient.VP8StreamConfigurationData.VP8StreamConfigurationData() -> void
 static SharpRTSPClient.VP8StreamConfigurationData.Parse(string formatParameter) -> SharpRTSPClient.VP8StreamConfigurationData
+SharpRTSPClient.RTSPClient.Depacketizers.get -> System.Collections.Generic.IDictionary<string, System.Func<SharpRTP.RTPPayloadFormat, SharpRTP.IRTPDepacketizer>>

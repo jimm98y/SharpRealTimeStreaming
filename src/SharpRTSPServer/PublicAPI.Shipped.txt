@@ -681,3 +681,16 @@ SharpRTSPServer.VP8Track
 SharpRTSPServer.VP8Track.VideoClock.get -> int
 SharpRTSPServer.VP8Track.VideoClock.set -> void
 SharpRTSPServer.VP8Track.VP8Track(int clock = 90000) -> void
+SharpRTSPServer.PayloadFormatTrack
+SharpRTSPServer.PayloadFormatTrack.Format.get -> SharpRTP.RTPPayloadFormat
+SharpRTSPServer.PayloadFormatTrack.PayloadFormatTrack(SharpRTSPServer.TrackType kind, SharpRTP.RTPPayloadFormat format, int payloadType = 96) -> void
+SharpRTSPServer.RTSPServer.Packetizers.get -> System.Collections.Generic.IDictionary<string, System.Func<SharpRTP.RTPPayloadFormat, SharpRTP.RTPPacketizerOptions, SharpRTP.IRTPPacketizer>>
+override SharpRTSPServer.PayloadFormatTrack.BuildSDP(System.Text.StringBuilder sdp) -> System.Text.StringBuilder
+override SharpRTSPServer.PayloadFormatTrack.Codec.get -> string
+override SharpRTSPServer.PayloadFormatTrack.CreateRtpPackets(System.Collections.Generic.List<System.ReadOnlyMemory<byte>> samples, uint rtpTimestamp, SharpRTSPServer.RtpPackets packets) -> void
+override SharpRTSPServer.PayloadFormatTrack.ID.get -> int
+override SharpRTSPServer.PayloadFormatTrack.ID.set -> void
+override SharpRTSPServer.PayloadFormatTrack.IsReady.get -> bool
+override SharpRTSPServer.PayloadFormatTrack.Kind.get -> SharpRTSPServer.TrackType
+override SharpRTSPServer.PayloadFormatTrack.PayloadType.get -> int
+override SharpRTSPServer.PayloadFormatTrack.PayloadType.set -> void

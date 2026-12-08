@@ -57,9 +57,9 @@ namespace SharpRTP
         private static readonly IReadOnlyDictionary<string, Func<RTPPayloadFormat, RTPPacketizerOptions, IRTPPacketizer>> _packetizers =
             new ReadOnlyDictionary<string, Func<RTPPayloadFormat, RTPPacketizerOptions, IRTPPacketizer>>(new Dictionary<string, Func<RTPPayloadFormat, RTPPacketizerOptions, IRTPPacketizer>>(StringComparer.OrdinalIgnoreCase)
             {
-                ["H264"] = (format, options) => new H26xPacketizer(H26xCodec.H264),
-                ["H265"] = (format, options) => new H26xPacketizer(H26xCodec.H265),
-                ["H266"] = (format, options) => new H26xPacketizer(H26xCodec.H266),
+                ["H264"] = (format, options) => new H264Packetizer(),
+                ["H265"] = (format, options) => new H265Packetizer(),
+                ["H266"] = (format, options) => new H266Packetizer(),
                 ["AV1"] = (format, options) => new Av1Packetizer(),
                 ["VP9"] = (format, options) => new Vp9Packetizer(),
                 ["VP8"] = (format, options) => new Vp8Packetizer(),
@@ -87,9 +87,9 @@ namespace SharpRTP
         private static readonly IReadOnlyDictionary<string, Func<RTPPayloadFormat, IRTPDepacketizer>> _depacketizers =
             new ReadOnlyDictionary<string, Func<RTPPayloadFormat, IRTPDepacketizer>>(new Dictionary<string, Func<RTPPayloadFormat, IRTPDepacketizer>>(StringComparer.OrdinalIgnoreCase)
             {
-                ["H264"] = format => new AccessUnits(new H26xDepacketizer(H26xCodec.H264)),
-                ["H265"] = format => new AccessUnits(new H26xDepacketizer(H26xCodec.H265, H26xDepacketizer.HasDonl(format))),
-                ["H266"] = format => new AccessUnits(new H26xDepacketizer(H26xCodec.H266, H26xDepacketizer.HasDonl(format))),
+                ["H264"] = format => new AccessUnits(new H264Depacketizer()),
+                ["H265"] = format => new AccessUnits(new H265Depacketizer(NalUnitDepacketizer.HasDonl(format))),
+                ["H266"] = format => new AccessUnits(new H266Depacketizer(NalUnitDepacketizer.HasDonl(format))),
                 ["AV1"] = format => new AccessUnits(new Av1Depacketizer(), Av1.IsKeyFrame),
                 ["VP9"] = format => new AccessUnits(new Vp9Depacketizer(), Vp9.IsKeyFrame),
                 ["VP8"] = format => new AccessUnits(new Vp8Depacketizer(), Vp8.IsKeyFrame),

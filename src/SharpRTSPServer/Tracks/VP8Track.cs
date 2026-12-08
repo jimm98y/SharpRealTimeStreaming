@@ -140,7 +140,7 @@ namespace SharpRTSPServer
             lock (Packetizing)
             {
                 // of a payload descriptor of a 15 bit picture ID, S of the first packet's partition 0
-                var packetizer = _packetizer ??= RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat(Codec, VideoClock));
+                var packetizer = _packetizer ??= CreatePacketizer(new RTPPayloadFormat(Codec, VideoClock));
                 ReadOnlySpan<byte> frame = Joined(samples, packets).Span;
                 packets.IsKeyFrame = packetizer.IsKeyFrame(frame);
                 Packetized(packetizer.Packetize(frame, rtpTimestamp, WriterOf(packets)));

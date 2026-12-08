@@ -140,7 +140,7 @@ namespace SharpRTSPServer
             lock (Packetizing)
             {
                 // of each packet, a frame's 20 ms on of the one before's
-                var packetizer = _packetizer ??= RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat(Codec, SamplingRate, 1, "octet-align=1"));
+                var packetizer = _packetizer ??= CreatePacketizer(new RTPPayloadFormat(Codec, SamplingRate, 1, "octet-align=1"));
                 var writer = WriterOf(packets);
                 for (int i = 0; i < samples.Count; i++)
                 {

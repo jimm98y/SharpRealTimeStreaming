@@ -52,8 +52,10 @@ rebuild and validates whatever binaries are already in `bin`.
 
 ## Against 0.8.2
 
-SharpRTCP, SharpRTSPClient and SharpRTSPServer are compared with 0.8.2, and nothing of it breaks:
-there are no `CompatibilitySuppressions.xml` files. SharpRTP is new in 0.9.0 and has no baseline
+SharpRTCP, SharpRTSPClient and SharpRTSPServer are compared with 0.8.2. One break is intended:
+SharpRTSPClient's `OpusPayload`, `VP9Payload` and `MarkerFramedPayload`, which the client no longer
+used once SharpRTP put payloads back together, are removed, and its `CompatibilitySuppressions.xml`
+excuses them (see [migration.md](migration.md#payloads-are-put-back-together-by-sharprtp)). SharpRTP is new in 0.9.0 and has no baseline
 until 0.9.0 is on nuget.org. What 0.8.0 had and is now done differently, such as `SharpRTSPServer.RTCPUtils`, is kept and
 marked obsolete rather than removed.
 

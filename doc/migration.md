@@ -13,6 +13,7 @@ Everything that changed shape, and what to write instead.
 - [Multicast is off by default](#multicast-is-off-by-default)
 - [A stream's configuration does not mean it has parameter sets](#a-streams-configuration-does-not-mean-it-has-parameter-sets)
 - [RTCP is SharpRTCP's](#rtcp-is-sharprtcps)
+- [Payloads are put back together by SharpRTP](#payloads-are-put-back-together-by-sharprtp)
 
 ---
 
@@ -387,3 +388,32 @@ RTCPUtilities.WriteSenderReport(rtcp, new SenderReport
 `SenderReport.ToNTPTimestamp` reads a time that is not UTC as local time and converts it, where the
 old method took every time as UTC whatever its kind. Pass `DateTime.UtcNow`, as above, and the two
 agree.
+
+## Payloads are put back together by SharpRTP
+
+`OpusPayload`, `VP9Payload` and `MarkerFramedPayload` are gone. `RTSPClient` stopped using them
+when every payload format moved into SharpRTP: it picks each track's depacketizer from
+`RTSPClient.Depacketizers` and raises `ReceivedData` with the frames as before. Code that only plays
+through `RTSPClient` needs no change.
+
+Code that fed RTP packets to one of these classes itself uses SharpRTP's depacketizer instead.
+Frames come to an `IRTPFrameSink`; the buffer is the depacketizer's again once `Frame` returns, so
+copy what you keep:
+
+```cs
+// before
+var opus = new OpusPayload();
+using RawMediaFrame frame = opus.ProcessPacket(packet);
+
+// after
+IRTPDepacketizer opus = RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("OPUS", 48000, 2));
+opus.Depacketize(packet.Payload, (ushort)packet.SequenceNumber, packet.Timestamp, packet.IsMarker, sink);
+
+sealed class Frames : IRTPFrameSink
+{
+    public void Frame(byte[] buffer, int offset, int count, uint timestamp) { /* copy buffer[offset..offset+count] */ }
+    public void Lost() { }
+}
+```
+
+`VP9` and `VP8` work the same way, and so does ONVIF metadata as `vnd.onvif.metadata` at 90000.

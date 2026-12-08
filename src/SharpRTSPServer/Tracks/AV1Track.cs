@@ -117,7 +117,7 @@ namespace SharpRTSPServer
             lock (Packetizing)
             {
                 // of the temporal delimiters and tile lists, none sent; of each OBU, its size field taken out
-                var packetizer = _packetizer ??= RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat(Codec, VideoClock));
+                var packetizer = _packetizer ??= CreatePacketizer(new RTPPayloadFormat(Codec, VideoClock));
                 ReadOnlySpan<byte> temporalUnit = TemporalUnit(samples, packets).Span;
                 packets.IsKeyFrame = packetizer.IsKeyFrame(temporalUnit);
                 Packetized(packetizer.Packetize(temporalUnit, rtpTimestamp, WriterOf(packets)));

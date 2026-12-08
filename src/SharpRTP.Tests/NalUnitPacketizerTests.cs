@@ -147,7 +147,7 @@ namespace SharpRTP.Tests
                 for (int from = 0; from <= data.Length; from++)
                 {
                     int expected = OfEachByte(data, from, out int expectedLength);
-                    int actual = H26x.NextStartCode(data, from, out int length);
+                    int actual = AnnexB.NextStartCode(data, from, out int length);
                     Assert.AreEqual(expected, actual, $"{BitConverter.ToString(data)} from {from}");
                     Assert.AreEqual(expectedLength, length, $"{BitConverter.ToString(data)} from {from}");
                 }
