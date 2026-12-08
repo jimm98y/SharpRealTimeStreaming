@@ -20,8 +20,8 @@
 // SOFTWARE.
 
 using Rtsp;
-using Rtsp.Rtp;
 using SharpRTCP;
+using SharpRTP;
 using SharpSRTP.SRTP;
 using System;
 
@@ -99,10 +99,13 @@ namespace SharpRTSPClient
         public string Codec { get; set; } = "";
 
         /// <summary>
-        /// Puts the packets of this track back into frames. Null where nothing here can read it, in
+        /// Puts the packets of this track back into frames, of SharpRTP. Null where nothing here can read it, in
         /// which case the raw packets are still reported and the frames are not.
         /// </summary>
-        public IPayloadProcessor Processor { get; set; }
+        public IRTPDepacketizer Depacketizer { get; set; }
+
+        /// <summary>Where the depacketizer's frames go, to be reported: of a <see cref="Depacketizer"/>, never null.</summary>
+        public TrackFrames Frames { get; set; }
 
         /// <summary>
         /// The sockets, or the pair of interleaved channels, this track arrives on.

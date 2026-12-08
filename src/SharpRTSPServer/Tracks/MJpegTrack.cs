@@ -24,6 +24,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using SharpRTP;
 
 namespace SharpRTSPServer
 {
@@ -70,174 +71,41 @@ namespace SharpRTSPServer
                 throw new InvalidOperationException("Only 1 sample is supported.");
             }
 
+            const ushort SoiMarker = 0xFFD8; // SOI - Start of image header
+            const ushort EoiMarker = 0xFFD9; // EOI - End of Image marker
 
-            for (int i = 0; i < samples.Count; i++)
+            var jpegImage = samples[0].Span;
+
+            if (jpegImage.Length < 4)
             {
-                // https://en.wikipedia.org/wiki/JPEG_File_Interchange_Format
-                const ushort SoiMarker = 0xFFD8; // SOI - Start of image header
-                                                 //const ushort App0Header = 0xFFE0; // Application Segment 0 header
-                                                 //const ushort App15Header = 0xFFEF; // Application Segment 15 header
-                                                 //const ushort SosMarker = 0xFFDA; // SOS - Start of Scan marker
-                const ushort EoiMarker = 0xFFD9; // EOI - End of Image marker
-
-                var jpegImage = samples[i].Span;
-
-                if (jpegImage.Length < 4)
-                {
-                    // too short to even hold the SOI and EOI markers we are about to read
-                    throw new InvalidOperationException($"A JPEG image must be at least 4 bytes long, got {jpegImage.Length}.");
-                }
-
-                var header = BinaryPrimitives.ReadUInt16BigEndian(jpegImage);
-                if (header != SoiMarker)
-                {
-                    throw new InvalidOperationException($"JPEG image must start with SOI marker {SoiMarker.ToString("X4")} and {header.ToString("X4")}");
-                }
-
-                header = BinaryPrimitives.ReadUInt16BigEndian(jpegImage.Slice(jpegImage.Length - 2));
-                if (header != EoiMarker)
-                {
-                    throw new InvalidOperationException($"JPEG image must start with SOI marker {EoiMarker.ToString("X4")} and {header.ToString("X4")}");
-                }
-
-                //byte type = 1; // https://datatracker.ietf.org/doc/html/rfc2435#section-3.1.3
-                byte q = 255; // https://datatracker.ietf.org/doc/html/rfc2435#section-3.1.4, https://datatracker.ietf.org/doc/html/rfc2435#section-4.2
-
-                var firstQuantizationtable = ReadOnlySpan<byte>.Empty;
-                var secondQuantizationtable = ReadOnlySpan<byte>.Empty;
-
-                ReadOnlySpan<byte> reader;
-                var jpegInfo = ParseJpeg(jpegImage, out firstQuantizationtable, out secondQuantizationtable, out reader);
-
-                // Build a list of 1 or more RTP packets
-                // The last packet will have the M bit set to '1'
-
-                var endOfFrame = false;
-                var firstFrame = true;
-
-                // This used to be a fixed 1400 with no way to change it, so a deployment that lowered
-                // the MTU had it honoured on every other codec and silently not on this one.
-                var packetMTU = PayloadMTU();
-
-                var dataPointer = 0;
-
-                while (reader.Length > 0)
-                {
-                    bool shouldSendQuantizationTables = firstFrame && q > 127;
-
-                    firstFrame = false;
-
-                    int payloadSize = Math.Min(packetMTU, reader.Length);
-
-                    // 12 is header size. then jpeg header, then payload
-                    var destSize = 12 + 8 + payloadSize;
-                    Memory<byte> rtpPacket = packets.Rent(destSize);
-
-                    // RTP Packet Header
-                    // 0 - Version, P, X, CC, M, PT and Sequence Number
-                    //32 - Timestamp. H264 uses a 90kHz clock
-                    //64 - SSRC
-                    //96 - CSRCs (optional)
-                    //nn - Extension ID and Length
-                    //nn - Extension header
-
-                    var rtpPacketSpan = rtpPacket.Span;
-
-                    rtpPacketSpan.Slice(3, 9).Clear();
-
-                    RTPPacketUtil.WriteHeader(
-                        rtpPacket: rtpPacketSpan,
-                        rtpVersion: RTPPacketUtil.RTP_VERSION,
-                        rtpPadding: false,
-                        rtpExtension: false,
-                        rtpCsrcCount: 0,
-                        // the quantization tables share this packet with the image data, so how much
-                        // of the frame actually fits is only known once they have been written
-                        rtpMarker: false,
-                        rtpPayloadType: PayloadType);
-
-                    // sequence number and SSRC are set just before send
-                    RTPPacketUtil.WriteTS(rtpPacketSpan, rtpTimestamp);
-
-                    rtpPacketSpan = rtpPacketSpan.Slice(12);
-
-                    // For JPEG we need https://www.rfc-editor.org/rfc/rfc2435
-
-                    BinaryPrimitives.WriteInt32BigEndian(rtpPacketSpan, dataPointer & 0x00FFFFFF);
-                    rtpPacketSpan = rtpPacketSpan.Slice(4);
-
-                    // Write JPEG Header - https://datatracker.ietf.org/doc/html/rfc2435#section-3.1
-                    rtpPacketSpan[0] = jpegInfo.type;
-                    rtpPacketSpan[1] = q;
-                    rtpPacketSpan[2] = (byte)(jpegInfo.width >> 3);
-                    rtpPacketSpan[3] = (byte)(jpegInfo.height >> 3);
-                    rtpPacketSpan = rtpPacketSpan.Slice(4);
-
-                    // write quantization tables
-                    if (shouldSendQuantizationTables)
-                    {
-                        // Write Restart Marker header - https://datatracker.ietf.org/doc/html/rfc2435#section-3.1.7
-                        // Not present for type 1
-
-                        // Write Quantization Table header https://datatracker.ietf.org/doc/html/rfc2435#section-3.1.8
-
-                        if (secondQuantizationtable.IsEmpty)
-                        {
-                            // MBZ
-                            rtpPacketSpan[0] = (byte)(firstQuantizationtable[0] & 0xf);
-
-                            // Precision
-                            rtpPacketSpan[1] = (byte)(firstQuantizationtable[0] >> 4);
-
-                            // Length
-                            var qtSize = firstQuantizationtable.Length - 1;
-                            BinaryPrimitives.WriteInt16BigEndian(rtpPacketSpan.Slice(2), (short)qtSize);
-
-                            // Quantization Table Data
-                            firstQuantizationtable.Slice(1).CopyTo(rtpPacketSpan.Slice(4));
-                            qtSize += 4;
-                            rtpPacketSpan = rtpPacketSpan.Slice(qtSize);
-                            payloadSize -= qtSize;
-                        }
-                        else // nbQuantizationTables == 2
-                        {
-                            // MBZ
-                            rtpPacketSpan[0] = 0;
-
-                            // Precision
-                            rtpPacketSpan[1] = (byte)(firstQuantizationtable[0] >> 4);
-
-                            // Length
-                            var qtSize = firstQuantizationtable.Length + secondQuantizationtable.Length - 2;
-                            BinaryPrimitives.WriteInt16BigEndian(rtpPacketSpan.Slice(2), (short)qtSize);
-
-                            // Quantization Table Data
-                            firstQuantizationtable.Slice(1).CopyTo(rtpPacketSpan.Slice(4));
-                            secondQuantizationtable.Slice(1).CopyTo(rtpPacketSpan.Slice(3 + firstQuantizationtable.Length));
-                            qtSize += 4;
-                            rtpPacketSpan = rtpPacketSpan.Slice(qtSize);
-                            payloadSize -= qtSize;
-                        }
-                    }
-
-                    // Write JPEG Payload
-                    reader.Slice(0, rtpPacketSpan.Length).CopyTo(rtpPacketSpan);
-                    reader = reader.Slice(rtpPacketSpan.Length);
-                    dataPointer += rtpPacketSpan.Length;
-
-                    // Mark the last packet of the frame. Deciding this up front from the MTU alone
-                    // set the marker on a packet that the quantization tables had pushed data out of,
-                    // telling the receiver the frame was complete while a fragment was still to come.
-                    endOfFrame = reader.IsEmpty;
-                    if (endOfFrame)
-                    {
-                        rtpPacket.Span[1] |= 0x80;
-                    }
-
-                }
+                throw new InvalidOperationException($"A JPEG image must be at least 4 bytes long, got {jpegImage.Length}.");
             }
 
+            var header = BinaryPrimitives.ReadUInt16BigEndian(jpegImage);
+            if (header != SoiMarker)
+            {
+                throw new InvalidOperationException($"JPEG image must start with SOI marker {SoiMarker.ToString("X4")} and {header.ToString("X4")}");
+            }
+
+            header = BinaryPrimitives.ReadUInt16BigEndian(jpegImage.Slice(jpegImage.Length - 2));
+            if (header != EoiMarker)
+            {
+                throw new InvalidOperationException($"JPEG image must end with EOI marker {EoiMarker.ToString("X4")} and {header.ToString("X4")}");
+            }
+
+            lock (Packetizing)
+            {
+                var packetizer = _packetizer ??= RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat(Codec, 90000));
+                if (!packetizer.Packetize(jpegImage, rtpTimestamp, WriterOf(packets)))
+                {
+                    // of an image RFC 2435 cannot carry, why, where its markers say
+                    ParseJpeg(jpegImage, out _, out _, out _);
+                    Packetized(false);
+                }
+            }
         }
+
+        private IRTPPacketizer _packetizer;
 
         public struct JpgComponent
         {
@@ -421,13 +289,26 @@ namespace SharpRTSPServer
                 // quantization tables
                 if (marker == 0xdb)
                 {
-                    var matrix = br.Slice(0, payloadLength);
-                    if (firstQuantizationTable.IsEmpty)
-                        firstQuantizationTable = matrix;
-                    else if (secondQuantizationTable.IsEmpty)
-                        secondQuantizationTable = matrix;
-                    else
-                        throw new NotSupportedException("Invalid JPEG image. More than 2 quantization tables found.");
+                    // one table or more, each of its precision and id - 0 of 64 values of 8 bits, 1 of 16 bits - then its
+                    //  values: of them, the values
+                    var tables = br.Slice(0, payloadLength);
+                    while (!tables.IsEmpty)
+                    {
+                        int size = (tables[0] >> 4) == 0 ? 64 : 128;
+                        if (tables.Length < 1 + size)
+                        {
+                            throw new ArgumentException("A JPEG quantization table is truncated.", nameof(jpegImage));
+                        }
+
+                        var matrix = tables.Slice(1, size);
+                        if (firstQuantizationTable.IsEmpty)
+                            firstQuantizationTable = matrix;
+                        else if (secondQuantizationTable.IsEmpty)
+                            secondQuantizationTable = matrix;
+                        else
+                            throw new NotSupportedException("Invalid JPEG image. More than 2 quantization tables found.");
+                        tables = tables.Slice(1 + size);
+                    }
                 }
 
                 // restart marker

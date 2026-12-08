@@ -227,10 +227,10 @@ namespace SharpRTSPServer.Tests
 
             var packets = Packetize(track, new byte[] { frameHeader, 0xAA }, new byte[] { tileGroup, 0xBB, 0xCC });
 
-            Assert.HasCount(2, packets);
-            CollectionAssert.AreEqual(new byte[] { frameHeader, 0xAA }, packets[0].Skip(13).ToArray());
-            CollectionAssert.AreEqual(new byte[] { tileGroup, 0xBB, 0xCC }, packets[1].Skip(13).ToArray());
-            Assert.IsTrue(IsMarkerSet(packets[1]), "the tile group closes the frame");
+            // together in one packet, each OBU element of its length
+            byte[] packet = Assert.ContainsSingle(packets);
+            CollectionAssert.AreEqual(new byte[] { 2, frameHeader, 0xAA, 3, tileGroup, 0xBB, 0xCC }, packet.Skip(13).ToArray());
+            Assert.IsTrue(IsMarkerSet(packet), "the tile group closes the frame");
         }
 
         [TestMethod]
@@ -309,10 +309,11 @@ namespace SharpRTSPServer.Tests
 
             byte[] packet = Assert.ContainsSingle(packets);
 
-            // the size field is removed and the flag cleared, leaving header + 3 payload bytes
-            Assert.HasCount(12 + 1 + 4, packet);
-            Assert.AreEqual(0, packet[13] & 0x02);
-            CollectionAssert.AreEqual(new byte[] { 0xAA, 0xBB, 0xCC }, packet.Skip(14).ToArray());
+            // the size field is removed and the flag cleared, leaving the element's length, its header and 3 payload bytes
+            Assert.HasCount(12 + 1 + 1 + 4, packet);
+            Assert.AreEqual(4, packet[13]);
+            Assert.AreEqual(0, packet[14] & 0x02);
+            CollectionAssert.AreEqual(new byte[] { 0xAA, 0xBB, 0xCC }, packet.Skip(15).ToArray());
         }
 
         #endregion
@@ -411,12 +412,12 @@ namespace SharpRTSPServer.Tests
         [DynamicData(nameof(NalTracks))]
         public void ShortNalIsSentWholeRatherThanFragmented(ITrack track)
         {
-            // H265 and H266 read a two byte NAL header, but only on the fragmenting path, which a
-            // NAL this small never takes
-            byte[] packet = Assert.ContainsSingle(Packetize(track, new byte[] { 0x26 }));
+            // of a two byte NAL header of H265 and H266, and a byte more: a NAL this small is never fragmented
+            byte[] nal = { 0x26, 0x01, 0xAA };
+            byte[] packet = Assert.ContainsSingle(Packetize(track, nal));
 
-            Assert.HasCount(13, packet);
-            Assert.AreEqual(0x26, packet[12]);
+            Assert.HasCount(12 + nal.Length, packet);
+            CollectionAssert.AreEqual(nal, packet.Skip(12).ToArray());
         }
 
         #endregion

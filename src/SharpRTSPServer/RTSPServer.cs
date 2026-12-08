@@ -4885,14 +4885,22 @@ namespace SharpRTSPServer
                     throw new ArgumentException($"A stream source with the ID '{streamSource.StreamID}' has already been added.", nameof(streamSource));
                 }
 
-                // SSRCs are drawn at random, so a clash here means they were assigned by hand.
-                // Left in place it would break demultiplexing on the receiver.
-                foreach (uint ssrc in TrackSSRCs(streamSource))
+                // Two tracks of one SSRC would break demultiplexing on the receiver. SSRCs are drawn at
+                // random, and of a thousand tracks two draw the same now and then: a drawn one that is
+                // taken is drawn again. One set by hand is not the server's to change, so its clash is refused.
+                var taken = new HashSet<uint>(StreamSources.SelectMany(TrackSSRCs));
+                foreach (ITrack track in streamSource.Tracks)
                 {
-                    if (StreamSources.SelectMany(TrackSSRCs).Contains(ssrc) ||
-                        TrackSSRCs(streamSource).Count(x => x == ssrc) > 1)
+                    while (!taken.Add(track.SSRC))
                     {
-                        throw new ArgumentException($"SSRC {ssrc} is already used by another track. Every track must have a unique SSRC.", nameof(streamSource));
+                        if (track is TrackBase drawn && !drawn.SsrcSet)
+                        {
+                            drawn.DrawSsrcAgain();
+                        }
+                        else
+                        {
+                            throw new ArgumentException($"SSRC {track.SSRC} is already used by another track. Every track must have a unique SSRC.", nameof(streamSource));
+                        }
                     }
                 }
 

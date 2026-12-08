@@ -22,6 +22,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using SharpRTP;
 
 namespace SharpRTSPServer
 {
@@ -105,15 +106,6 @@ namespace SharpRTSPServer
             return sdp;
         }
 
-        /// <summary>OBU_SEQUENCE_HEADER - describes the sequence that follows it.</summary>
-        private const int OBU_SEQUENCE_HEADER = 1;
-
-        /// <summary>OBU_TEMPORAL_DELIMITER - dropped when transmitting, the RTP timestamp carries it.</summary>
-        private const int OBU_TEMPORAL_DELIMITER = 2;
-
-        /// <summary>OBU_TILE_LIST - not supported over RTP, dropped when transmitting.</summary>
-        private const int OBU_TILE_LIST = 8;
-
         /// <summary>
         /// Creates RTP packets.
         /// </summary>
@@ -122,191 +114,76 @@ namespace SharpRTSPServer
         /// <param name="packets">Where to build them, and what holds them afterwards.</param>
         public override void CreateRtpPackets(List<ReadOnlyMemory<byte>> samples, uint rtpTimestamp, RtpPackets packets)
         {
-            packets.IsKeyFrame = CanStartOn(samples);
-
-            // The marker goes on the last OBU we actually send, which is not necessarily the last
-            // sample - temporal delimiters and tile lists are dropped below.
-            int lastEmittedSample = LastSampleToEmit(samples);
-
-            for (int x = 0; x < samples.Count; x++)
+            lock (Packetizing)
             {
-                if (samples[x].Length == 0)
-                {
-                    continue;
-                }
-
-                // A copy to work on, not a packet: the size field is stripped out of it below and
-                // the bit that said it was there is cleared, neither of which may touch the caller's
-                // sample.
-                Memory<byte> rawObu = packets.RentScratch(samples[x].Length);
-                samples[x].CopyTo(rawObu);
-
-                bool lastObu = x == lastEmittedSample;
-
-                int packetMTU = PayloadMTU();
-
-                int obuPointer = 0;
-                int obuHeader = rawObu.Span[0];
-                int obuHeaderLen = 1;
-                int obuType = (obuHeader & 0x78) >> 3;
-
-                // The temporal delimiter OBU, if present, SHOULD be removed when transmitting.
-                // Tile list OBUs are not supported and SHOULD be removed when transmitted.
-                if (obuType == OBU_TEMPORAL_DELIMITER || obuType == OBU_TILE_LIST)
-                {
-                    // skip obu
-                    continue;
-                }
-
-                //Log.Trace($"OBU {obuType}, payload: {Utilities.ToHexString(rawObu.ToArray())}");
-
-                if ((obuHeader & 0x04) == 0x04)
-                {
-                    obuHeaderLen += 1;
-                }
-
-                // The AV1 specification allows OBUs to have an optional size field called obu_size(also leb128 encoded), signaled by
-                // the obu_has_size_field flag in the OBU header.To minimize overhead, the obu_has_size_field flag SHOULD be set to zero in all OBUs.
-                if ((obuHeader & 0x02) == 0x02)
-                {
-                    if (rawObu.Length <= obuHeaderLen)
-                    {
-                        throw new ArgumentException($"OBU of {rawObu.Length} bytes declares a size field but is too short to hold one.", nameof(samples));
-                    }
-
-                    int len = ReadLeb128(rawObu.Span, obuHeaderLen, out _);
-
-                    rawObu.Slice(obuHeaderLen + len).CopyTo(rawObu.Slice(obuHeaderLen));
-                    rawObu = rawObu.Slice(0, rawObu.Length - len);
-
-                    rawObu.Span[0] = (byte)(obuHeader & 0xFD);
-                }               
-
-                int dataRemaining = rawObu.Length;
-
-                while (dataRemaining > 0)
-                {
-                    int payloadSize = Math.Min(packetMTU, dataRemaining);
-
-                    var aggregationHeaderLen = 1;
-                    var destSize = 12 + aggregationHeaderLen + payloadSize;
-                    Memory<byte> rtpPacket = packets.Rent(destSize);
-
-                    // RTP Packet Header
-                    // 0 - Version, P, X, CC, M, PT and Sequence Number
-                    //32 - Timestamp. AV1 uses a 90kHz clock
-                    //64 - SSRC
-                    //96 - CSRCs (optional)
-                    //nn - Extension ID and Length
-                    //nn - Extension header
-                    const bool rtpPadding = false;
-                    const bool rtpHasExtension = false;
-                    const int rtpCsrcCount = 0;
-
-                    RTPPacketUtil.WriteHeader(rtpPacket.Span, RTPPacketUtil.RTP_VERSION,
-                        rtpPadding, rtpHasExtension, rtpCsrcCount, lastObu && dataRemaining == payloadSize, PayloadType);
-
-                    // sequence number and SSRC are set just before send
-                    RTPPacketUtil.WriteTS(rtpPacket.Span, rtpTimestamp);
-
-                    //  0 1 2 3 4 5 6 7
-                    // +-+-+-+-+-+-+-+-+
-                    // |Z|Y| W |N|-|-|-|
-                    // +-+-+-+-+-+-+-+-+
-
-                    // Specification says: MUST be set to 1 if the first OBU element is an OBU fragment that is a continuation of an OBU fragment from the previous packet, and MUST be set to 0 otherwise.
-                    int zBit = obuPointer != 0 ? 1 : 0;
-
-                    // Specification says: MUST be set to 1 if the last OBU element is an OBU fragment that will continue in the next packet, and MUST be set to 0 otherwise.
-                    int yBit = dataRemaining != payloadSize ? 1 : 0; 
-
-                    // Specification says: Two bit field that describes the number of OBU elements in the packet. This field MUST be set equal to 0 or equal to the number of OBU elements contained in the packet.
-                    // If set to 0, each OBU element MUST be preceded by a length field.
-                    int wCount = 1;
-
-                    // Specification says: MUST be set to 1 if the packet is the first packet of a coded video sequence, and MUST be set to 0 otherwise.
-                    int nBit = obuType == OBU_SEQUENCE_HEADER ? 1 : 0;
-                    byte aggregationHeader = (byte)((zBit << 7) | (yBit << 6) | (wCount << 4) | (nBit << 3));
-
-                    // aggregation header
-                    rtpPacket.Span[12] = aggregationHeader;
-
-                    // because w bit is set to 1, we don't need any size
-
-                    // payload
-                    rawObu.Slice(obuPointer, payloadSize).CopyTo(rtpPacket.Slice(13));
-
-                    obuPointer += payloadSize;
-                    dataRemaining -= payloadSize;
-
-                }                
+                // of the temporal delimiters and tile lists, none sent; of each OBU, its size field taken out
+                var packetizer = _packetizer ??= RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat(Codec, VideoClock));
+                ReadOnlySpan<byte> temporalUnit = TemporalUnit(samples, packets).Span;
+                packets.IsKeyFrame = packetizer.IsKeyFrame(temporalUnit);
+                Packetized(packetizer.Packetize(temporalUnit, rtpTimestamp, WriterOf(packets)));
             }
-
         }
 
+        private IRTPPacketizer _packetizer;
+
         /// <summary>
-        /// Whether a decoder seeing these OBUs and nothing before them could start here.
+        /// The OBUs of the samples, each an OBU, as a temporal unit of the low overhead bitstream format: each OBU of no
+        /// size field given one, so where one ends is known - of the last, none needed - in working memory of the packets.
         /// </summary>
-        /// <remarks>
-        /// <para>
-        /// Taken from the sequence header being present, which is the same thing the N bit in the
-        /// aggregation header below reports - AV1 calls that "the first packet of a coded video
-        /// sequence" - and the same reasoning as a parameter set in H264: an encoder sends the
-        /// sequence header immediately before a key frame, because a decoder joining there needs it.
-        /// </para>
-        /// <para>
-        /// Saying so exactly would mean reading frame_type out of the uncompressed header of a frame
-        /// OBU, which is a bit level parse of a header whose shape depends on the sequence header
-        /// that may not have arrived. Being wrong the cautious way costs a frame held back that
-        /// need not have been; being wrong the other way costs a group of pictures that cannot be
-        /// decoded. Where this is too cautious the wait gives up on its own.
-        /// </para>
-        /// </remarks>
-        private static bool CanStartOn(List<ReadOnlyMemory<byte>> samples)
+        /// <exception cref="ArgumentException">An OBU that says it has a size field, and is too short to hold one.</exception>
+        private static ReadOnlyMemory<byte> TemporalUnit(List<ReadOnlyMemory<byte>> samples, RtpPackets packets)
         {
+            int length = 0, count = 0, last = 0;
             for (int i = 0; i < samples.Count; i++)
             {
-                if (samples[i].Length == 0)
-                {
+                ReadOnlySpan<byte> obu = samples[i].Span;
+                if (obu.IsEmpty)
                     continue;
-                }
-
-                int obuType = (samples[i].Span[0] & 0x78) >> 3;
-
-                if (obuType == OBU_SEQUENCE_HEADER)
-                {
-                    return true;
-                }
+                if ((obu[0] & OBU_HAS_SIZE_FIELD) != 0 && obu.Length <= HeaderLength(obu))
+                    throw new ArgumentException($"OBU of {obu.Length} bytes declares a size field but is too short to hold one.", nameof(samples));
+                length += obu.Length + MOST_SIZE_FIELD_BYTES;
+                count++;
+                last = i;
             }
+            if (count <= 1)
+                return count == 0 ? ReadOnlyMemory<byte>.Empty : samples[last];
 
-            return false;
-        }
-
-        /// <summary>
-        /// Index of the last sample that will actually be sent, or -1 when none will be.
-        /// </summary>
-        /// <remarks>
-        /// Temporal delimiter and tile list OBUs are dropped, so using the last sample outright
-        /// would leave the frame with no marker bit when one of those comes last.
-        /// </remarks>
-        private static int LastSampleToEmit(List<ReadOnlyMemory<byte>> samples)
-        {
-            for (int x = samples.Count - 1; x >= 0; x--)
+            Memory<byte> unit = packets.RentScratch(length);
+            Span<byte> span = unit.Span;
+            int at = 0;
+            for (int i = 0; i < samples.Count; i++)
             {
-                if (samples[x].Length == 0)
+                ReadOnlySpan<byte> obu = samples[i].Span;
+                if (obu.IsEmpty)
+                    continue;
+                int header = HeaderLength(obu);
+                if ((obu[0] & OBU_HAS_SIZE_FIELD) != 0 || obu.Length < header)
                 {
+                    obu.CopyTo(span.Slice(at));
+                    at += obu.Length;
                     continue;
                 }
-
-                int obuType = (samples[x].Span[0] & 0x78) >> 3;
-                if (obuType != OBU_TEMPORAL_DELIMITER && obuType != OBU_TILE_LIST)
-                {
-                    return x;
-                }
+                obu.Slice(0, header).CopyTo(span.Slice(at));
+                span[at] |= OBU_HAS_SIZE_FIELD;
+                at += header;
+                // leb128: seven bits a byte, the least significant first, each but the last of its top bit set
+                uint size = (uint)(obu.Length - header);
+                for (; size >= 0x80; size >>= 7)
+                    span[at++] = (byte)(size | 0x80);
+                span[at++] = (byte)size;
+                obu.Slice(header).CopyTo(span.Slice(at));
+                at += obu.Length - header;
             }
-
-            return -1;
+            return unit.Slice(0, at);
         }
+
+        private const int OBU_HAS_SIZE_FIELD = 0x02;
+        private const int OBU_HAS_EXTENSION = 0x04;
+        // of a size of 32 bits, of seven bits a byte
+        private const int MOST_SIZE_FIELD_BYTES = 5;
+
+        // an OBU's header: a byte, and one of its extension
+        private static int HeaderLength(ReadOnlySpan<byte> obu) => (obu[0] & OBU_HAS_EXTENSION) != 0 ? 2 : 1;
 
         public int ReadLeb128(Span<byte> source, int index, out int value)
         {

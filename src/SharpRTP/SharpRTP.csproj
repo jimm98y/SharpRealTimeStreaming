@@ -1,0 +1,37 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net472;net10.0;net11.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <Description>RTP payload formats, of no transport: the packets of an encoded frame, and the frames of the packets, of H.264, H.265, H.266, AV1, VP9, VP8, JPEG, MPEG-4 Visual, ONVIF metadata, AAC, AMR, MPEG-2 TS, Opus, G.711, G.722 and G.726.</Description>
+    <PackageTags>rtp;rtsp;webrtc;h264;h265;h266;av1;vp9;vp8;jpeg;mpeg4;aac;amr;opus;netstandard20;net10;net11</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0' Or '$(TargetFramework)' == 'net472'">
+    <PackageReference Include="System.Memory" Version="4.6.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SharpRTP.Tests" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- the public API is documented, but not every member yet - do not fail the build over it -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+	<!-- the public API: listed in PublicAPI.*.txt (doc/public-api.md); of no release yet, no baseline to validate against -->
+	<ItemGroup>
+		<PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
+	</ItemGroup>
+
+	<PropertyGroup>
+		<!-- a symbol gone from the API fails the build; one added warns, until listed: an addition breaks no one -->
+		<WarningsAsErrors>$(WarningsAsErrors);RS0017</WarningsAsErrors>
+		<!-- overloads with optional parameters are a style choice here, not a break -->
+		<NoWarn>$(NoWarn);RS0026;RS0027</NoWarn>
+		<EnablePackageValidation>true</EnablePackageValidation>
+	</PropertyGroup>
+
+</Project>

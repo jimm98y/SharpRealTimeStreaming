@@ -85,10 +85,19 @@ namespace SharpRTSPServer.Tests
             var track = NewTrack();
             byte[] frame = new byte[AACTrack.MAX_FRAME_LENGTH];
 
-            byte[] packet = Assert.ContainsSingle(Packetize(track, frame));
+            // larger than a packet: in fragments, each of the AU header of the whole frame, the last marked
+            var packets = Packetize(track, frame);
 
-            int auSize = ((packet[14] << 8) | packet[15]) >> 3;
-            Assert.AreEqual(AACTrack.MAX_FRAME_LENGTH, auSize);
+            Assert.IsGreaterThan(1, packets.Count);
+            int sent = 0;
+            foreach (byte[] packet in packets)
+            {
+                int auSize = ((packet[14] << 8) | packet[15]) >> 3;
+                Assert.AreEqual(AACTrack.MAX_FRAME_LENGTH, auSize);
+                sent += packet.Length - 16;
+            }
+            Assert.AreEqual(AACTrack.MAX_FRAME_LENGTH, sent);
+            Assert.AreNotEqual(0, packets[packets.Count - 1][1] & 0x80);
         }
 
         [TestMethod]

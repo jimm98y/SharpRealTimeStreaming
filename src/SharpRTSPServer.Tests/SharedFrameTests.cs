@@ -148,21 +148,24 @@ namespace SharpRTSPServer.Tests
 
             // An empty sample used to go out as an RTP packet with no payload for the receiver to
             // puzzle over, and a trailing one took the marker bit with it.
+            // NAL units too large to go together in one STAP-A: a packet each
+            byte[] first = new byte[1000], second = new byte[1000];
+            (first[0], first[1], second[0], second[1]) = (0x65, 0xAA, 0x65, 0xBB);
             videoTrack.FeedInRawSamples(9000, new List<ReadOnlyMemory<byte>>
             {
                 ReadOnlyMemory<byte>.Empty,
-                new ReadOnlyMemory<byte>(new byte[] { 0x65, 0xAA }),
+                new ReadOnlyMemory<byte>(first),
                 ReadOnlyMemory<byte>.Empty,
-                new ReadOnlyMemory<byte>(new byte[] { 0x65, 0xBB }),
+                new ReadOnlyMemory<byte>(second),
                 ReadOnlyMemory<byte>.Empty,
             });
 
             byte[] firstPacket = NextRtp(client);
-            CollectionAssert.AreEqual(new byte[] { 0x65, 0xAA }, PayloadOf(firstPacket));
+            CollectionAssert.AreEqual(first, PayloadOf(firstPacket));
             Assert.AreEqual(0, MarkerOf(firstPacket), "the marker belongs on the last one sent");
 
             byte[] secondPacket = NextRtp(client);
-            CollectionAssert.AreEqual(new byte[] { 0x65, 0xBB }, PayloadOf(secondPacket));
+            CollectionAssert.AreEqual(second, PayloadOf(secondPacket));
             Assert.AreEqual(1, MarkerOf(secondPacket), "the last one actually sent carries the marker");
         }
 

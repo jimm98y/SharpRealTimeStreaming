@@ -255,15 +255,15 @@ namespace SharpRTSPServer.Tests
 
             try
             {
-                Assert.HasCount(2, packets);
+                // a superframe of them (VP9 Annex B): the frames, then their sizes between two markers - 0b110, sizes
+                //  of 1 byte, 2 frames
+                byte[] packet = Assert.ContainsSingle(packets).ToArray();
+                Assert.AreEqual(0x0C, packet[12] & 0x0C, "the picture begins and ends in the packet");
+                Assert.AreEqual(0x80, packet[1] & 0x80, "and it ends the picture");
 
-                Assert.AreEqual(0x0C, packets[0].Span[12] & 0x0C, "each frame has its own B and E");
-                Assert.AreEqual(0x0C, packets[1].Span[12] & 0x0C);
-
-                Assert.AreEqual(0, packets[0].Span[1] & 0x80, "the first frame does not end the picture");
-                Assert.AreEqual(0x80, packets[1].Span[1] & 0x80, "the last one does");
-
-                Assert.AreEqual(packets[0].Span[14], packets[1].Span[14], "one picture, one picture ID");
+                byte[] first = InterFrame(40), second = InterFrame(60);
+                byte[] superframe = first.Concat(second).Concat(new byte[] { 0xC1, (byte)first.Length, (byte)second.Length, 0xC1 }).ToArray();
+                CollectionAssert.AreEqual(superframe, packet.Skip(packet.Length - superframe.Length).ToArray());
             }
             finally
             {

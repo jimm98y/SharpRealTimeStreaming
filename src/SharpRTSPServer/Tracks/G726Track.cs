@@ -22,6 +22,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using SharpRTP;
 
 namespace SharpRTSPServer
 {
@@ -117,27 +118,16 @@ namespace SharpRTSPServer
         /// <param name="packets">Where to build them, and what holds them afterwards.</param>
         public override void CreateRtpPackets(List<ReadOnlyMemory<byte>> samples, uint rtpTimestamp, RtpPackets packets)
         {
-            for (int i = 0; i < samples.Count; i++)
+            lock (Packetizing)
             {
-                ReadOnlyMemory<byte> audio = samples[i];
-                int size = 12 + audio.Length;
-
-                Memory<byte> rtpPacket = packets.Rent(size);
-
-                const bool rtpPadding = false;
-                const bool rtpHasExtension = false;
-                const int rtpCsrcCount = 0;
-
-                // Audio has no frames to end, so every packet is the end of what it carries.
-                const bool rtpMarker = true;
-
-                RTPPacketUtil.WriteHeader(rtpPacket.Span,
-                    RTPPacketUtil.RTP_VERSION, rtpPadding, rtpHasExtension, rtpCsrcCount, rtpMarker, PayloadType);
-
-                RTPPacketUtil.WriteTS(rtpPacket.Span, rtpTimestamp);
-                audio.CopyTo(rtpPacket.Slice(12));
-
+                // each sample a packet of its own, marked
+                var packetizer = _packetizer ??= RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat(Codec, SamplingRate, 1));
+                var writer = WriterOf(packets);
+                for (int i = 0; i < samples.Count; i++)
+                    Packetized(packetizer.Packetize(samples[i].Span, rtpTimestamp, writer));
             }
         }
+
+        private IRTPPacketizer _packetizer;
     }
 }

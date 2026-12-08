@@ -212,14 +212,12 @@ namespace SharpRTSPServer.Tests
 
             try
             {
+                // the parts together, as the frame they make: of a frame that fits a packet, one packet
                 Assert.IsTrue(packets.IsKeyFrame, "of the frame's first part");
-                Assert.HasCount(2, packets);
-                Assert.AreEqual(0x90, packets[0].Span[12], "the frame starts in the first part");
-                Assert.AreEqual(0x80, packets[1].Span[12], "and goes on in the second");
-                Assert.AreEqual(0, packets[0].Span[1] & 0x80, "the first part does not end the frame");
-                Assert.AreEqual(0x80, packets[1].Span[1] & 0x80, "the last one does");
-                Assert.AreEqual(PictureId(packets[0].Span), PictureId(packets[1].Span), "one frame, one picture ID");
-                CollectionAssert.AreEqual(key, packets[0].Span.Slice(16).ToArray().Concat(packets[1].Span.Slice(16).ToArray()).ToArray());
+                Assert.HasCount(1, packets);
+                Assert.AreEqual(0x90, packets[0].Span[12], "the frame starts in the packet");
+                Assert.AreEqual(0x80, packets[0].Span[1] & 0x80, "and ends in it");
+                CollectionAssert.AreEqual(key, packets[0].Span.Slice(16).ToArray());
             }
             finally
             {

@@ -15,6 +15,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\SharpRTCP\SharpRTCP.csproj" />
+		<ProjectReference Include="..\SharpRTP\SharpRTP.csproj" />
 		<PackageReference Include="SharpRTSP" Version="1.14.0" />
 		<PackageReference Include="SharpSRTP" Version="0.7.0" />
 	</ItemGroup>

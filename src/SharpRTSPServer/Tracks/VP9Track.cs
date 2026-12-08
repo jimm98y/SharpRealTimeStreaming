@@ -22,6 +22,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using SharpRTP;
 
 namespace SharpRTSPServer
 {
@@ -115,7 +116,6 @@ namespace SharpRTSPServer
 
         // 15 bits, from a random start as RTP sequence numbers are, so that a receiver does not
         // take a restarted sender for the stream it was following.
-        private int _pictureId = (int)(RandomGenerator.NextUInt32() & 0x7FFF);
 
         /// <summary>
         /// Ctor.
@@ -141,12 +141,6 @@ namespace SharpRTSPServer
             return sdp;
         }
 
-        private const int DESCRIPTOR_I = 0x80;
-        private const int DESCRIPTOR_P = 0x40;
-        private const int DESCRIPTOR_B = 0x08;
-        private const int DESCRIPTOR_E = 0x04;
-        private const int DESCRIPTOR_V = 0x02;
-
         /// <summary>
         /// Creates RTP packets.
         /// </summary>
@@ -155,89 +149,51 @@ namespace SharpRTSPServer
         /// <param name="packets">Where to build them, and what holds them afterwards.</param>
         public override void CreateRtpPackets(List<ReadOnlyMemory<byte>> samples, uint rtpTimestamp, RtpPackets packets)
         {
-            // One picture per call, and every frame of a picture has the same picture ID.
-            int pictureId = _pictureId;
-            _pictureId = (_pictureId + 1) & 0x7FFF;
-
-            // Set below if a frame of the picture is one a decoder can start on.
-            packets.IsKeyFrame = false;
-
-            for (int s = 0; s < samples.Count; s++)
+            lock (Packetizing)
             {
-                ReadOnlyMemory<byte> frame = samples[s];
-                bool isLastSample = s == samples.Count - 1;
-
-                bool keyFrame = FrameHeader.TryRead(frame.Span, out FrameHeader header) && header.IsKeyFrame;
-                if (keyFrame)
-                {
-                    packets.IsKeyFrame = true;
+                // of a payload descriptor of a 15 bit picture ID, of a key frame its size
+                var packetizer = _packetizer ??= RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat(Codec, VideoClock));
+                ReadOnlySpan<byte> frame = Superframe(samples, packets).Span;
+                if (FrameHeader.TryRead(frame, out FrameHeader header) && header.IsKeyFrame)
                     _seenProfile = header.Profile;
-                }
-
-                int at = 0;
-
-                while (at < frame.Length)
-                {
-                    bool startOfFrame = at == 0;
-
-                    // The scalability structure goes once, on the first packet of a key frame:
-                    // N_S = 0 for the one spatial layer, Y for its size, no picture group.
-                    bool withScalability = startOfFrame && keyFrame;
-                    int descriptorLen = 3 + (withScalability ? 5 : 0);
-
-                    int take = Math.Min(PayloadMTU() - descriptorLen, frame.Length - at);
-                    if (take <= 0)
-                    {
-                        throw new InvalidOperationException(
-                            $"{nameof(PacketMTU)} of {PacketMTU} leaves no room for VP9 payload after its {descriptorLen} byte descriptor.");
-                    }
-
-                    bool endOfFrame = at + take >= frame.Length;
-
-                    Memory<byte> rtpPacket = packets.Rent(12 + descriptorLen + take);
-                    Span<byte> span = rtpPacket.Span;
-
-                    // The marker is the end of the picture; with no spatial layers that is the end
-                    // of its last frame.
-                    RTPPacketUtil.WriteHeader(span, RTPPacketUtil.RTP_VERSION,
-                        false, false, 0, endOfFrame && isLastSample, PayloadType);
-
-                    // sequence number and SSRC are set just before send
-                    RTPPacketUtil.WriteTS(span, rtpTimestamp);
-
-                    //  0 1 2 3 4 5 6 7
-                    // +-+-+-+-+-+-+-+-+
-                    // |I|P|L|F|B|E|V|Z|
-                    // +-+-+-+-+-+-+-+-+
-                    // |M| PICTURE ID  |
-                    // +-+-+-+-+-+-+-+-+
-                    // | EXTENDED PID  |
-                    // +-+-+-+-+-+-+-+-+
-                    int descriptor = DESCRIPTOR_I;
-                    if (!keyFrame) descriptor |= DESCRIPTOR_P;
-                    if (startOfFrame) descriptor |= DESCRIPTOR_B;
-                    if (endOfFrame) descriptor |= DESCRIPTOR_E;
-                    if (withScalability) descriptor |= DESCRIPTOR_V;
-
-                    span[12] = (byte)descriptor;
-                    span[13] = (byte)(0x80 | (pictureId >> 8));
-                    span[14] = (byte)(pictureId & 0xFF);
-
-                    if (withScalability)
-                    {
-                        // | N_S |Y|G|-|-|-|
-                        span[15] = 0x10;
-                        span[16] = (byte)(header.Width >> 8);
-                        span[17] = (byte)header.Width;
-                        span[18] = (byte)(header.Height >> 8);
-                        span[19] = (byte)header.Height;
-                    }
-
-                    frame.Slice(at, take).CopyTo(rtpPacket.Slice(12 + descriptorLen));
-
-                    at += take;
-                }
+                packets.IsKeyFrame = packetizer.IsKeyFrame(frame);
+                Packetized(packetizer.Packetize(frame, rtpTimestamp, WriterOf(packets)));
             }
+        }
+
+        private IRTPPacketizer _packetizer;
+
+        /// <summary>
+        /// The frames of one picture as one superframe (VP9 Annex B): the frames one after another, then the index of their
+        /// sizes - of a frame alone, the frame; of more than 8, which an index cannot count, the frames one after another.
+        /// </summary>
+        private static ReadOnlyMemory<byte> Superframe(List<ReadOnlyMemory<byte>> samples, RtpPackets packets)
+        {
+            if (samples.Count == 1 || samples.Count > 8)
+                return Joined(samples, packets);
+
+            int length = 0, largest = 0;
+            for (int i = 0; i < samples.Count; i++)
+            {
+                length += samples[i].Length;
+                largest = Math.Max(largest, samples[i].Length);
+            }
+            int sizeBytes = largest < 1 << 8 ? 1 : largest < 1 << 16 ? 2 : largest < 1 << 24 ? 3 : 4;
+
+            Memory<byte> superframe = packets.RentScratch(length + 2 + sizeBytes * samples.Count);
+            Span<byte> span = superframe.Span;
+            int at = 0;
+            for (int i = 0; i < samples.Count; at += samples[i++].Length)
+                samples[i].Span.CopyTo(span.Slice(at));
+
+            // the marker - 0b110, the bytes of each size less 1, the frames less 1 - the sizes, little endian, the marker
+            byte marker = (byte)(0xC0 | ((sizeBytes - 1) << 3) | (samples.Count - 1));
+            span[at++] = marker;
+            for (int i = 0; i < samples.Count; i++)
+                for (int b = 0; b < sizeBytes; b++)
+                    span[at++] = (byte)(samples[i].Length >> (8 * b));
+            span[at++] = marker;
+            return superframe.Slice(0, at);
         }
 
         /// <summary>

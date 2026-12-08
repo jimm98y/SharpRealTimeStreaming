@@ -120,8 +120,8 @@ namespace SharpRTSPServer.Tests
         {
             var track = new AMRTrack { PayloadType = 98 };
 
-            // Frame type 7 narrowband, which is 31 bytes of speech after its header byte.
-            byte header = 7 << 3;
+            // Frame type 7 narrowband, which is 31 bytes of speech after its header byte, of Q set: a good frame.
+            byte header = 7 << 3 | 0x04;
             byte[] speech = Enumerable.Range(0, 31).Select(i => (byte)i).ToArray();
             byte[] storage = new byte[] { header }.Concat(speech).ToArray();
 

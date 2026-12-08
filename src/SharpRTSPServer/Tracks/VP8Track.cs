@@ -22,6 +22,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using SharpRTP;
 
 namespace SharpRTSPServer
 {
@@ -100,7 +101,6 @@ namespace SharpRTSPServer
 
         // 15 bits, from a random start as RTP sequence numbers are, so that a receiver does not
         // take a restarted sender for the stream it was following.
-        private int _pictureId = (int)(RandomGenerator.NextUInt32() & 0x7FFF);
 
         /// <summary>
         /// Ctor.
@@ -118,11 +118,6 @@ namespace SharpRTSPServer
             sdp.Append($"a=rtpmap:{PayloadType} {Codec}/{VideoClock}\r\n");
             return sdp;
         }
-
-        private const int DESCRIPTOR_LENGTH = 4;
-        private const int DESCRIPTOR_X = 0x80;
-        private const int DESCRIPTOR_S = 0x10;
-        private const int EXTENSION_I = 0x80;
 
         /// <summary>
         /// Whether a VP8 frame is a key frame: the P bit of its frame tag clear, and the start code
@@ -142,62 +137,16 @@ namespace SharpRTSPServer
         /// <param name="packets">Where to build them, and what holds them afterwards.</param>
         public override void CreateRtpPackets(List<ReadOnlyMemory<byte>> samples, uint rtpTimestamp, RtpPackets packets)
         {
-            int pictureId = _pictureId;
-            _pictureId = (_pictureId + 1) & 0x7FFF;
-
-            packets.IsKeyFrame = samples.Count > 0 && IsKeyFrame(samples[0].Span);
-
-            bool startOfFrame = true;
-
-            for (int s = 0; s < samples.Count; s++)
+            lock (Packetizing)
             {
-                ReadOnlyMemory<byte> sample = samples[s];
-                bool isLastSample = s == samples.Count - 1;
-
-                int at = 0;
-
-                while (at < sample.Length)
-                {
-                    int take = Math.Min(PayloadMTU() - DESCRIPTOR_LENGTH, sample.Length - at);
-                    if (take <= 0)
-                    {
-                        throw new InvalidOperationException(
-                            $"{nameof(PacketMTU)} of {PacketMTU} leaves no room for VP8 payload after its {DESCRIPTOR_LENGTH} byte descriptor.");
-                    }
-
-                    bool endOfSample = at + take >= sample.Length;
-
-                    Memory<byte> rtpPacket = packets.Rent(12 + DESCRIPTOR_LENGTH + take);
-                    Span<byte> span = rtpPacket.Span;
-
-                    // The marker is the last packet of the frame.
-                    RTPPacketUtil.WriteHeader(span, RTPPacketUtil.RTP_VERSION,
-                        false, false, 0, endOfSample && isLastSample, PayloadType);
-
-                    // sequence number and SSRC are set just before send
-                    RTPPacketUtil.WriteTS(span, rtpTimestamp);
-
-                    //  0 1 2 3 4 5 6 7
-                    // +-+-+-+-+-+-+-+-+
-                    // |X|R|N|S|R| PID |
-                    // +-+-+-+-+-+-+-+-+
-                    // |I|L|T|K| RSV   |
-                    // +-+-+-+-+-+-+-+-+
-                    // |M| PictureID   |
-                    // +-+-+-+-+-+-+-+-+
-                    // |   PictureID   |
-                    // +-+-+-+-+-+-+-+-+
-                    span[12] = (byte)(DESCRIPTOR_X | (startOfFrame ? DESCRIPTOR_S : 0));
-                    span[13] = EXTENSION_I;
-                    span[14] = (byte)(0x80 | (pictureId >> 8));
-                    span[15] = (byte)(pictureId & 0xFF);
-
-                    sample.Slice(at, take).CopyTo(rtpPacket.Slice(12 + DESCRIPTOR_LENGTH));
-
-                    at += take;
-                    startOfFrame = false;
-                }
+                // of a payload descriptor of a 15 bit picture ID, S of the first packet's partition 0
+                var packetizer = _packetizer ??= RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat(Codec, VideoClock));
+                ReadOnlySpan<byte> frame = Joined(samples, packets).Span;
+                packets.IsKeyFrame = packetizer.IsKeyFrame(frame);
+                Packetized(packetizer.Packetize(frame, rtpTimestamp, WriterOf(packets)));
             }
         }
+
+        private IRTPPacketizer _packetizer;
     }
 }

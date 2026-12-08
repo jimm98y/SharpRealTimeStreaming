@@ -57,6 +57,8 @@ namespace SharpRTSPServer.Tests
             bytes.Add((byte)(table.Length + 3));
             bytes.Add(0x00);
             bytes.AddRange(table);
+            bytes.AddRange(new byte[] { 0xFF, 0xDB, 0x00, (byte)(table.Length + 3), 0x01 }); // DQT of the chroma's
+            bytes.AddRange(table);
 
             bytes.AddRange(new byte[] { 0xFF, 0xC0, 0x00, 0x11, 0x08 });   // SOF0
             bytes.AddRange(new byte[] { 0x01, 0xE0, 0x02, 0x80 });         // 480 x 640

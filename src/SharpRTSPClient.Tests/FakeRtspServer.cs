@@ -86,6 +86,11 @@ namespace SharpRTSPClient.Tests
         /// <summary>Method after which the nonce is replaced, to expire it mid dialog.</summary>
         public string RotateNonceAfter { get; set; }
 
+        /// <summary>
+        /// RTP packets sent interleaved once PLAY is answered, each on its channel, as a server of RTP over TCP sends them.
+        /// </summary>
+        public IReadOnlyList<(byte Channel, byte[] Packet)> RtpAfterPlay { get; set; }
+
         /// <summary>Refuse every answer, and never call it stale - what a wrong password looks like.</summary>
         public bool AlwaysRefuse { get; set; }
 
@@ -258,6 +263,16 @@ namespace SharpRTSPClient.Tests
 
                 default:
                     Send(stream, cseq, session != null ? $"Session: {session}" : null);
+                    if (method == "PLAY" && RtpAfterPlay != null)
+                    {
+                        // '$', the channel, the length, the packet (RFC 2326 10.12)
+                        foreach (var (channel, packet) in RtpAfterPlay)
+                        {
+                            stream.Write(new byte[] { (byte)'$', channel, (byte)(packet.Length >> 8), (byte)packet.Length }, 0, 4);
+                            stream.Write(packet, 0, packet.Length);
+                        }
+                        stream.Flush();
+                    }
                     break;
             }
 

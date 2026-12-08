@@ -22,6 +22,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using SharpRTP;
 
 namespace SharpRTSPServer
 {
@@ -36,10 +37,27 @@ namespace SharpRTSPServer
         /// SSRC for this track. Each track streamed by this server shall have a unique SSRC.
         /// </summary>
         /// <remarks>
-        /// Drawn at random from the full 32 bit range, so two tracks colliding - which would break
-        /// demultiplexing on the receiver - is not something that happens in practice.
+        /// Drawn at random from the full 32 bit range. Of a thousand tracks two draw the same about once in
+        /// nine thousand times, so a track whose drawn SSRC is taken already when it is added to the server is
+        /// given another; one set by hand is left as it is, and a clash of it refused.
         /// </remarks>
-        public uint SSRC { get; set; } = RandomGenerator.NextUInt32();
+        public uint SSRC
+        {
+            get => _ssrc;
+            set
+            {
+                _ssrc = value;
+                SsrcSet = true;
+            }
+        }
+
+        private uint _ssrc = RandomGenerator.NextUInt32();
+
+        /// <summary>Whether <see cref="SSRC"/> was set, not drawn - and so is not this track's to change.</summary>
+        internal bool SsrcSet { get; private set; }
+
+        /// <summary>Draws <see cref="SSRC"/> again, of one drawn that is taken.</summary>
+        internal void DrawSsrcAgain() => _ssrc = RandomGenerator.NextUInt32();
 
         /// <summary>
         /// Default value of <see cref="PacketMTU"/>, chosen to fit inside a 1500 byte Ethernet frame.
@@ -137,6 +155,120 @@ namespace SharpRTSPServer
         public abstract StringBuilder BuildSDP(StringBuilder sdp);
 
         public abstract void CreateRtpPackets(List<ReadOnlyMemory<byte>> samples, uint rtpTimestamp, RtpPackets packets);
+
+        /// <summary>
+        /// Held while a frame is made into packets: a track's packetizer, and its writer, are of one frame at a time.
+        /// </summary>
+        private protected readonly object Packetizing = new object();
+
+        private RtpPacketsWriter _writer;
+
+        /// <summary>
+        /// Where a SharpRTP packetizer writes the payloads of a frame: into these packets, of this track's payload type,
+        /// and of <see cref="PayloadMTU"/> bytes at most. Asked for, and used, holding <see cref="Packetizing"/>.
+        /// </summary>
+        private protected IRTPPayloadWriter WriterOf(RtpPackets packets)
+        {
+            var writer = _writer ??= new RtpPacketsWriter();
+            writer.MaxPayload = PayloadMTU();
+            writer.PayloadType = PayloadType;
+            writer.Packets = packets;
+            return writer;
+        }
+
+        /// <summary>Of a frame a packetizer could not make into packets, why.</summary>
+        /// <exception cref="InvalidOperationException">It could not: the frame is malformed, or too large for its payload format.</exception>
+        private protected void Packetized(bool sent)
+        {
+            if (!sent)
+            {
+                throw new InvalidOperationException(
+                    $"A frame of {Codec} could not be made into packets: it is malformed, or too large for its payload format of a {nameof(PacketMTU)} of {PacketMTU}.");
+            }
+        }
+
+        private readonly List<ReadOnlyMemory<byte>> _nalUnits = new List<ReadOnlyMemory<byte>>();
+
+        /// <summary>
+        /// The NAL units of the samples, each a NAL unit - bare, or behind a start code. Of a sample of NAL units each behind
+        /// a four byte length, as an mp4 stores them - of a producer that hands its samples on as they are - the NAL units
+        /// without them; of none of those, the samples themselves. Asked for, and used, holding <see cref="Packetizing"/>.
+        /// </summary>
+        /// <remarks>
+        /// A sample is taken as lengths and NAL units only where its lengths take it to its end exactly. A bare NAL unit
+        /// does not start with a zero byte and three more that happen to be its length: of H.264 that is a NAL unit type of
+        /// 0, unspecified; of H.265 and H.266, a temporal ID plus 1 of 0, not allowed.
+        /// </remarks>
+        private protected List<ReadOnlyMemory<byte>> NalUnits(List<ReadOnlyMemory<byte>> samples)
+        {
+            List<ReadOnlyMemory<byte>> units = null;
+            for (int i = 0; i < samples.Count; i++)
+            {
+                bool prefixed = LengthPrefixed(samples[i].Span);
+                if (prefixed && units == null)
+                {
+                    units = _nalUnits;
+                    units.Clear();
+                    for (int j = 0; j < i; j++)
+                        units.Add(samples[j]);
+                }
+                if (units == null)
+                    continue;
+                if (!prefixed)
+                {
+                    units.Add(samples[i]);
+                    continue;
+                }
+                ReadOnlySpan<byte> sample = samples[i].Span;
+                for (int at = 0; at < sample.Length;)
+                {
+                    int length = (sample[at] << 24) | (sample[at + 1] << 16) | (sample[at + 2] << 8) | sample[at + 3];
+                    units.Add(samples[i].Slice(at + LENGTH_PREFIX, length));
+                    at += LENGTH_PREFIX + length;
+                }
+            }
+            return units ?? samples;
+        }
+
+        /// <summary>The four byte length an mp4 puts in front of each NAL unit.</summary>
+        private const int LENGTH_PREFIX = 4;
+
+        // whether a sample is NAL units each behind its four byte length, of the lengths to its end exactly
+        private static bool LengthPrefixed(ReadOnlySpan<byte> sample)
+        {
+            if (sample.Length <= LENGTH_PREFIX || sample[0] != 0)
+                return false;
+            int at = 0;
+            while (at + LENGTH_PREFIX < sample.Length)
+            {
+                if (sample[at] != 0)
+                    return false; // of 16 MB or more: not a length
+                int length = (sample[at + 1] << 16) | (sample[at + 2] << 8) | sample[at + 3];
+                if (length == 0 || length > sample.Length - at - LENGTH_PREFIX)
+                    return false;
+                at += LENGTH_PREFIX + length;
+            }
+            return at == sample.Length;
+        }
+
+        /// <summary>
+        /// The samples of one frame as one: the sample of a frame of one, or of more, copied one after another into
+        /// working memory of the frame's packets.
+        /// </summary>
+        private protected static ReadOnlyMemory<byte> Joined(List<ReadOnlyMemory<byte>> samples, RtpPackets packets)
+        {
+            if (samples.Count == 1)
+                return samples[0];
+
+            int length = 0;
+            for (int i = 0; i < samples.Count; i++)
+                length += samples[i].Length;
+
+            Memory<byte> joined = packets.RentScratch(length);
+            for (int i = 0, at = 0; i < samples.Count; at += samples[i++].Length)
+                samples[i].CopyTo(joined.Slice(at));
+            return joined;
+        }
 
 
         /// <summary>
