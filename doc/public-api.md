@@ -47,14 +47,14 @@ rebuild and validates whatever binaries are already in `bin`.
 1. Move every line of each `PublicAPI.Unshipped.txt` into its `PublicAPI.Shipped.txt`, dropping
    the `*REMOVED*` lines together with the shipped lines they remove.
 2. Once the release is on nuget.org, set `PackageValidationBaselineVersion` to it, add one to
-   SharpRTCP and SharpRTP (which have had no release to compare with), and delete the `CompatibilitySuppressions.xml`
+   SharpRTP (which has had no release to compare with), and delete the `CompatibilitySuppressions.xml`
    files: what they excused is in the baseline now.
 
-## Against 0.8.1
+## Against 0.8.2
 
-SharpRTCP, SharpRTSPClient and SharpRTSPServer are compared with 0.8.1, 0.8.1's net8.0 left out as
-net8.0 is no longer a target, and nothing of it breaks: there are no `CompatibilitySuppressions.xml`
-files. What 0.8.0 had and is now done differently, such as `SharpRTSPServer.RTCPUtils`, is kept and
+SharpRTCP, SharpRTSPClient and SharpRTSPServer are compared with 0.8.2, and nothing of it breaks:
+there are no `CompatibilitySuppressions.xml` files. SharpRTP is new in 0.9.0 and has no baseline
+until 0.9.0 is on nuget.org. What 0.8.0 had and is now done differently, such as `SharpRTSPServer.RTCPUtils`, is kept and
 marked obsolete rather than removed.
 
 Names keep the convention 0.8.0 had, acronyms in capitals (`RTSPClient`, `RTPStream`, `SSRC`), and
