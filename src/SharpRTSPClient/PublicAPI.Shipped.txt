@@ -357,3 +357,16 @@ static SharpRTSPClient.RTSPMessageAuthExtensions.AddAuthorization(this Rtsp.Mess
 static SharpRTSPClient.VP9StreamConfigurationData.Parse(string formatParameter) -> SharpRTSPClient.VP9StreamConfigurationData
 virtual SharpRTSPClient.RTSPClient.Dispose(bool disposing) -> void
 virtual SharpRTSPClient.RTSPClient.PrepareSrtpContext(Rtsp.Sdp.Media media) -> SharpSRTP.SRTP.SrtpSessionContext
+override SharpRTSPClient.VP8StreamConfigurationData.ToString() -> string
+Rtsp.Rtp.VP8Payload
+Rtsp.Rtp.VP8Payload.ProcessPacket(Rtsp.Rtp.RtpPacket packet) -> Rtsp.Rtp.RawMediaFrame
+Rtsp.Rtp.VP8Payload.VP8Payload(Microsoft.Extensions.Logging.ILogger<Rtsp.Rtp.VP8Payload> logger = null, System.Buffers.MemoryPool<byte> memoryPool = null) -> void
+SharpRTSPClient.VP8StreamConfigurationData
+SharpRTSPClient.VP8StreamConfigurationData.Fmtp.get -> string
+SharpRTSPClient.VP8StreamConfigurationData.Fmtp.set -> void
+SharpRTSPClient.VP8StreamConfigurationData.MaxFrameRate.get -> int
+SharpRTSPClient.VP8StreamConfigurationData.MaxFrameRate.set -> void
+SharpRTSPClient.VP8StreamConfigurationData.MaxFrameSize.get -> int
+SharpRTSPClient.VP8StreamConfigurationData.MaxFrameSize.set -> void
+SharpRTSPClient.VP8StreamConfigurationData.VP8StreamConfigurationData() -> void
+static SharpRTSPClient.VP8StreamConfigurationData.Parse(string formatParameter) -> SharpRTSPClient.VP8StreamConfigurationData

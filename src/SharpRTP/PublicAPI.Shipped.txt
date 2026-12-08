@@ -1,0 +1,38 @@
+override SharpRTP.RTPPayloadFormat.ToString() -> string
+SharpRTP.IRTPDepacketizer
+SharpRTP.IRTPDepacketizer.Depacketize(System.ReadOnlySpan<byte> payload, ushort sequenceNumber, uint timestamp, bool marker, SharpRTP.IRTPFrameSink sink) -> void
+SharpRTP.IRTPFrameSink
+SharpRTP.IRTPFrameSink.Frame(byte[] buffer, int offset, int count, uint timestamp) -> void
+SharpRTP.IRTPFrameSink.Lost() -> void
+SharpRTP.IRTPHeaderExtensionReader
+SharpRTP.IRTPHeaderExtensionReader.ReadHeaderExtension(ushort profile, System.ReadOnlySpan<byte> data) -> void
+SharpRTP.IRTPNalUnitPacketizer
+SharpRTP.IRTPNalUnitPacketizer.IsKeyFrame(System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>> nalUnits) -> bool
+SharpRTP.IRTPNalUnitPacketizer.Packetize(System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>> nalUnits, uint timestamp, SharpRTP.IRTPPayloadWriter writer) -> bool
+SharpRTP.IRTPPacketizer
+SharpRTP.IRTPPacketizer.IsKeyFrame(System.ReadOnlySpan<byte> frame) -> bool
+SharpRTP.IRTPPacketizer.Packetize(System.ReadOnlySpan<byte> frame, uint timestamp, SharpRTP.IRTPPayloadWriter writer) -> bool
+SharpRTP.IRTPPayloadPartsWriter
+SharpRTP.IRTPPayloadPartsWriter.Write(System.ReadOnlySpan<byte> header, System.ReadOnlySpan<byte> data, uint timestamp, bool marker) -> bool
+SharpRTP.IRTPPayloadWriter
+SharpRTP.IRTPPayloadWriter.MaxPayload.get -> int
+SharpRTP.IRTPPayloadWriter.Write(System.ReadOnlySpan<byte> payload, uint timestamp, bool marker) -> bool
+SharpRTP.RTPPacketizerOptions
+SharpRTP.RTPPacketizerOptions.FramesPerPacket.get -> int
+SharpRTP.RTPPacketizerOptions.FramesPerPacket.set -> void
+SharpRTP.RTPPacketizerOptions.HeaderBeforeEachFrame.get -> bool
+SharpRTP.RTPPacketizerOptions.HeaderBeforeEachFrame.set -> void
+SharpRTP.RTPPacketizerOptions.RTPPacketizerOptions() -> void
+SharpRTP.RTPPayloadFormat
+SharpRTP.RTPPayloadFormat.Channels.get -> int
+SharpRTP.RTPPayloadFormat.ClockRate.get -> int
+SharpRTP.RTPPayloadFormat.Fmtp.get -> string
+SharpRTP.RTPPayloadFormat.GetInt(string parameter, int defaultValue) -> int
+SharpRTP.RTPPayloadFormat.Name.get -> string
+SharpRTP.RTPPayloadFormat.Parameters.get -> System.Collections.Generic.IReadOnlyDictionary<string, string>
+SharpRTP.RTPPayloadFormat.RTPPayloadFormat(string name, int clockRate, int channels = 1, string fmtp = null) -> void
+SharpRTP.RTPPayloadFormats
+static SharpRTP.RTPPayloadFormats.CreateDepacketizer(SharpRTP.RTPPayloadFormat format) -> SharpRTP.IRTPDepacketizer
+static SharpRTP.RTPPayloadFormats.CreatePacketizer(SharpRTP.RTPPayloadFormat format, SharpRTP.RTPPacketizerOptions options = null) -> SharpRTP.IRTPPacketizer
+static SharpRTP.RTPPayloadFormats.Depacketizers.get -> System.Collections.Generic.IReadOnlyDictionary<string, System.Func<SharpRTP.RTPPayloadFormat, SharpRTP.IRTPDepacketizer>>
+static SharpRTP.RTPPayloadFormats.Packetizers.get -> System.Collections.Generic.IReadOnlyDictionary<string, System.Func<SharpRTP.RTPPayloadFormat, SharpRTP.RTPPacketizerOptions, SharpRTP.IRTPPacketizer>>
