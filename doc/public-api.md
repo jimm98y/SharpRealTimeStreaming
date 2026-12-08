@@ -1,6 +1,6 @@
 # Public API
 
-What SharpRTCP, SharpRTSPClient and SharpRTSPServer expose is written down, and a change to it does
+What SharpRTCP, SharpRTP, SharpRTSPClient and SharpRTSPServer expose is written down, and a change to it does
 not build until it is written down too. Two checks do this, both on every `dotnet build` of a
 library:
 
@@ -47,7 +47,7 @@ rebuild and validates whatever binaries are already in `bin`.
 1. Move every line of each `PublicAPI.Unshipped.txt` into its `PublicAPI.Shipped.txt`, dropping
    the `*REMOVED*` lines together with the shipped lines they remove.
 2. Once the release is on nuget.org, set `PackageValidationBaselineVersion` to it, add one to
-   SharpRTCP (which has had no release to compare with), and delete the `CompatibilitySuppressions.xml`
+   SharpRTCP and SharpRTP (which have had no release to compare with), and delete the `CompatibilitySuppressions.xml`
    files: what they excused is in the baseline now.
 
 ## Against 0.8.1
@@ -58,4 +58,4 @@ files. What 0.8.0 had and is now done differently, such as `SharpRTSPServer.RTCP
 marked obsolete rather than removed.
 
 Names keep the convention 0.8.0 had, acronyms in capitals (`RTSPClient`, `RTPStream`, `SSRC`), and
-SharpRTCP follows it too (`RTCPUtilities`, `NTPTimestamp`).
+SharpRTCP and SharpRTP follow it too (`RTCPUtilities`, `NTPTimestamp`, `RTPPayloadFormat`).

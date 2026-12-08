@@ -22,6 +22,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using SharpRTP;
 
 namespace SharpRTSPServer
 {
@@ -135,36 +136,14 @@ namespace SharpRTSPServer
         /// <param name="packets">Where to build them, and what holds them afterwards.</param>
         public override void CreateRtpPackets(List<ReadOnlyMemory<byte>> samples, uint rtpTimestamp, RtpPackets packets)
         {
-            int payloadMTU = PayloadMTU();
-
-            for (int s = 0; s < samples.Count; s++)
+            lock (Packetizing)
             {
-                ReadOnlyMemory<byte> document = samples[s];
-                bool isLastSample = s == samples.Count - 1;
-
-                int at = 0;
-
-                while (at < document.Length)
-                {
-                    int take = Math.Min(payloadMTU, document.Length - at);
-                    bool endOfDocument = at + take >= document.Length;
-
-                    int size = 12 + take;
-                    Memory<byte> rtpPacket = packets.Rent(size);
-
-                    // The marker is what says a document has ended, and so where a receiver should
-                    // stop collecting and start reading.
-                    bool rtpMarker = endOfDocument && isLastSample;
-
-                    RTPPacketUtil.WriteHeader(rtpPacket.Span,
-                        RTPPacketUtil.RTP_VERSION, false, false, 0, rtpMarker, PayloadType);
-                    RTPPacketUtil.WriteTS(rtpPacket.Span, rtpTimestamp);
-
-                    document.Slice(at, take).CopyTo(rtpPacket.Slice(12));
-
-                    at += take;
-                }
+                // of whatever media type it is named, a document cut into packets, the last marked
+                var packetizer = _packetizer ??= RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat("vnd.onvif.metadata", ClockRate));
+                Packetized(packetizer.Packetize(Joined(samples, packets).Span, rtpTimestamp, WriterOf(packets)));
             }
         }
+
+        private IRTPPacketizer _packetizer;
     }
 }

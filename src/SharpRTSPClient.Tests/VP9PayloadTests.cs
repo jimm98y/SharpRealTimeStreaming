@@ -116,7 +116,7 @@ namespace SharpRTSPClient.Tests
         }
 
         [TestMethod]
-        public void TheFramesOfOnePictureComeBackSeparately()
+        public void TheFramesOfOnePictureComeBackAsTheirSuperframe()
         {
             var track = new SharpRTSPServer.VP9Track();
             byte[] key = KeyFrame(100);
@@ -124,11 +124,12 @@ namespace SharpRTSPClient.Tests
 
             var pictures = Depacketize(new VP9Payload(), Packetize(track, 3000, key, inter));
 
-            // joined, they would be neither frame - a decoder is given each as it stands
+            // sent as a superframe (VP9 Annex B), a decoder is given the frames and the index of their sizes
             Assert.HasCount(1, pictures);
-            Assert.HasCount(2, pictures[0]);
-            CollectionAssert.AreEqual(key, pictures[0][0]);
-            CollectionAssert.AreEqual(inter, pictures[0][1]);
+            byte[] superframe = Assert.ContainsSingle(pictures[0]);
+            byte marker = (byte)(0xC0 | (key.Length > 255 ? 1 << 3 : 0) | 1);
+            Assert.AreEqual(marker, superframe[superframe.Length - 1], "the index ends the superframe");
+            CollectionAssert.AreEqual(key.Concat(inter).ToArray(), superframe.Take(key.Length + inter.Length).ToArray());
         }
 
         [TestMethod]

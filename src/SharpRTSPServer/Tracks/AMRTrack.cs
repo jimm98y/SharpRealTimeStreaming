@@ -22,6 +22,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using SharpRTP;
 
 namespace SharpRTSPServer
 {
@@ -45,16 +46,6 @@ namespace SharpRTSPServer
     /// </remarks>
     public class AMRTrack : TrackBase
     {
-        /// <summary>No particular rate is being asked of the other end.</summary>
-        private const byte NO_CODEC_MODE_REQUEST = 0xF0;
-
-        /// <summary>The last frame in a packet has its "another follows" bit clear.</summary>
-        private const byte LAST_FRAME = 0x00;
-
-        private const byte FOLLOWED_BY_ANOTHER = 0x80;
-
-        /// <summary>Set to say the frame arrived intact, which is the only kind produced here.</summary>
-        private const byte GOOD_FRAME = 0x04;
 
         /// <summary>
         /// Whether this is the wideband codec rather than the narrowband one.
@@ -146,65 +137,30 @@ namespace SharpRTSPServer
         /// <param name="packets">Where to build them, and what holds them afterwards.</param>
         public override void CreateRtpPackets(List<ReadOnlyMemory<byte>> samples, uint rtpTimestamp, RtpPackets packets)
         {
-            foreach (ReadOnlyMemory<byte> sample in samples)
+            lock (Packetizing)
             {
-                List<(byte Header, ReadOnlyMemory<byte> Speech)> frames = SplitIntoFrames(sample);
-
-                if (frames.Count == 0)
+                // of each packet, a frame's 20 ms on of the one before's
+                var packetizer = _packetizer ??= RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat(Codec, SamplingRate, 1, "octet-align=1"));
+                var writer = WriterOf(packets);
+                for (int i = 0; i < samples.Count; i++)
                 {
-                    continue;
+                    CheckFrames(samples[i].Span);
+                    Packetized(packetizer.Packetize(samples[i].Span, rtpTimestamp, writer));
                 }
-
-                // 12 for RTP, one for the mode request, one describing each frame, then the frames.
-                int size = 12 + 1 + frames.Count;
-
-                foreach (var frame in frames)
-                {
-                    size += frame.Speech.Length;
-                }
-
-                Memory<byte> rtpPacket = packets.Rent(size);
-
-                RTPPacketUtil.WriteHeader(rtpPacket.Span,
-                    RTPPacketUtil.RTP_VERSION, false, false, 0, true, PayloadType);
-                RTPPacketUtil.WriteTS(rtpPacket.Span, rtpTimestamp);
-
-                Span<byte> payload = rtpPacket.Span.Slice(12);
-                payload[0] = NO_CODEC_MODE_REQUEST;
-
-                // Every frame is described before any of them is written, because a receiver has to
-                // know how many there are before it can find where the first one starts.
-                for (int i = 0; i < frames.Count; i++)
-                {
-                    byte frameType = (byte)((frames[i].Header >> 3) & 0x0F);
-                    byte follows = i + 1 < frames.Count ? FOLLOWED_BY_ANOTHER : LAST_FRAME;
-
-                    payload[1 + i] = (byte)(follows | (frameType << 3) | GOOD_FRAME);
-                }
-
-                int at = 1 + frames.Count;
-
-                foreach (var frame in frames)
-                {
-                    frame.Speech.Span.CopyTo(payload.Slice(at));
-                    at += frame.Speech.Length;
-                }
-
             }
-
         }
 
-        /// <summary>
-        /// Walks a run of storage format frames, using each header to find the next.
-        /// </summary>
-        private List<(byte Header, ReadOnlyMemory<byte> Speech)> SplitIntoFrames(ReadOnlyMemory<byte> sample)
-        {
-            var frames = new List<(byte, ReadOnlyMemory<byte>)>();
-            int at = 0;
+        private IRTPPacketizer _packetizer;
 
-            while (at < sample.Length)
+        /// <summary>
+        /// Whether a sample is frames of the storage format, each of its header and as many speech bytes as its type has.
+        /// </summary>
+        /// <exception cref="ArgumentException">A frame of no type there is, or one that runs past the sample's end.</exception>
+        private void CheckFrames(ReadOnlySpan<byte> sample)
+        {
+            for (int at = 0; at < sample.Length;)
             {
-                byte header = sample.Span[at];
+                byte header = sample[at];
                 int length = FrameLength(header);
 
                 if (length < 0)
@@ -220,11 +176,8 @@ namespace SharpRTSPServer
                         "An AMR frame runs past the end of the sample it is in.", nameof(sample));
                 }
 
-                frames.Add((header, sample.Slice(at + 1, length)));
                 at += 1 + length;
             }
-
-            return frames;
         }
     }
 }

@@ -553,6 +553,59 @@ internal class RTSPServerWorker : BackgroundService
                         {
                             rtspAudioTrack = new SharpRTSPServer.OpusTrack();
                         }
+                        else if (inputTrack is SharpMP4.Tracks.PcmTrack { Companding: not SharpMP4.Tracks.PcmCompanding.None, SampleRate: G711Audio.Clock, ChannelCount: 1 } pcm)
+                        {
+                            // G.711 of 8 kHz mono, of a file of QuickTime's 'ulaw' or 'alaw': its samples read once of every
+                            //  stream of the file, and fed 20 ms at a time of the stream's clock - see G711Audio
+                            bool aLaw = pcm.Companding == SharpMP4.Tracks.PcmCompanding.ALaw;
+                            ITrack g711Track = aLaw ? new SharpRTSPServer.PCMATrack() : new SharpRTSPServer.PCMUTrack();
+                            rtspAudioTrack = g711Track;
+                            byte[] g711 = G711Audio.Open(fileName, inputReader, inputTrack.TrackID);
+                            byte[] silence = new byte[G711Audio.PacketSamples];
+                            silence.AsSpan().Fill(G711Audio.Silence(aLaw));
+                            mediaFileReader.AudioRtpBaseTime = Random.Shared.Next();
+                            long g711Sent = 0; // the samples of the clock sent through
+                            var g711Feed = new List<ReadOnlyMemory<byte>>(1) { default };
+                            object g711Gate = new object();
+
+                            mediaFileReader.AudioTick = () =>
+                            {
+                                if (!Monitor.TryEnter(g711Gate))
+                                    return;
+                                try
+                                {
+                                    if (streamSource.ConnectionList.Count == 0)
+                                    {
+                                        mediaFileReader.AudioIdle = true;
+                                        return;
+                                    }
+
+                                    long due = (long)((mediaFileReader.Clock.Elapsed.TotalSeconds + PACING_LEAD_SECONDS) * G711Audio.Clock);
+                                    if (mediaFileReader.AudioIdle)
+                                    {
+                                        // of a client again, from where the clock plays now
+                                        mediaFileReader.AudioIdle = false;
+                                        g711Sent = due / G711Audio.PacketSamples * G711Audio.PacketSamples;
+                                    }
+
+                                    for (int sent = 0; sent < mediaFileReader.MaxPerTick && g711Sent + G711Audio.PacketSamples <= due; sent++)
+                                    {
+                                        // of the file where the picture is: its rounds counted off as the picture's are, and
+                                        //  silence past the audio's end, of a picture that runs longer
+                                        long at = g711Sent - (long)Math.Round(mediaFileReader.LoopOffsetSeconds * G711Audio.Clock);
+                                        g711Feed[0] = at >= 0 && at + G711Audio.PacketSamples <= g711.Length ? g711.AsMemory((int)at, G711Audio.PacketSamples) : silence;
+                                        g711Track.FeedInRawSamples((uint)unchecked(mediaFileReader.AudioRtpBaseTime + g711Sent), g711Feed);
+                                        g711Sent += G711Audio.PacketSamples;
+                                    }
+                                }
+                                finally
+                                {
+                                    Monitor.Exit(g711Gate);
+                                }
+                            };
+
+                            break;
+                        }
                         else
                         {
                             continue;
@@ -673,6 +726,90 @@ internal class RTSPServerWorker : BackgroundService
                         break;
                     }
                 }
+            }
+            else if (Path.GetExtension(fileName).ToLowerInvariant() == ".ivf")
+            {
+                // VP8 or VP9 of an IVF file - MP4 holds no VP8 - its frames read once of every stream of the file, and
+                //  fed as the MP4's are: of the stream's pacer, of the clock, of nobody watching nothing
+                var ivf = IvfFile.Open(fileName);
+                rtspVideoTrack = ivf.FourCC switch
+                {
+                    "VP80" => new SharpRTSPServer.VP8Track(),
+                    "VP90" => new SharpRTSPServer.VP9Track(),
+                    _ => throw new NotSupportedException($"No track of the IVF file's {ivf.FourCC}: {fileName}")
+                };
+
+                var track = rtspVideoTrack;
+                mediaFileReader.VideoRtpBaseTime = Random.Shared.Next();
+                int frameIndex = 0;
+                long loopClock = 0;
+                var feed = new List<ReadOnlyMemory<byte>>(1) { default };
+
+                void Feed(int index)
+                {
+                    feed[0] = ivf.Frames[index];
+                    track.FeedInRawSamples((uint)unchecked(mediaFileReader.VideoRtpBaseTime + loopClock + ivf.Clock[index]), feed);
+                }
+
+                // past the last frame: round again, or of no shuffle the end of the stream
+                bool Wrap()
+                {
+                    if (frameIndex < ivf.Frames.Count)
+                        return true;
+                    if (!mediaFile.Shuffle)
+                    {
+                        mediaFileReader.VideoTick = null;
+                        _server.RemoveStreamSource(streamSource);
+                        return false;
+                    }
+                    frameIndex = 0;
+                    loopClock += ivf.DurationClock;
+                    return true;
+                }
+
+                mediaFileReader.VideoTick = () =>
+                {
+                    if (!Monitor.TryEnter(mediaFileReader))
+                        return;
+                    try
+                    {
+                        if (streamSource.ConnectionList.Count == 0)
+                        {
+                            mediaFileReader.VideoIdle = true;
+                            return;
+                        }
+
+                        long now = (long)((mediaFileReader.Clock.Elapsed.TotalSeconds + PACING_LEAD_SECONDS) * IvfFile.VideoClock);
+                        if (mediaFileReader.VideoIdle)
+                        {
+                            // of a client again, where the clock plays now: the key frame before it fed at once, as the
+                            //  picture a client joining has, then on from the next key frame, at its time
+                            mediaFileReader.VideoIdle = false;
+                            loopClock = now / ivf.DurationClock * ivf.DurationClock;
+                            int key = ivf.KeyFrameAtOrBefore(now - loopClock);
+                            frameIndex = key;
+                            Feed(key);
+                            frameIndex = ivf.KeyFrameAfter(key);
+                            if (!Wrap())
+                                return;
+                        }
+
+                        for (int sent = 0; sent < mediaFileReader.MaxPerTick; sent++)
+                        {
+                            if (loopClock + ivf.Clock[frameIndex] > now)
+                                break;
+                            Feed(frameIndex++);
+                            if (!Wrap())
+                                return;
+                        }
+                    }
+                    finally
+                    {
+                        Monitor.Exit(mediaFileReader);
+                    }
+                };
+
+                _logger.LogDebug($"{mediaFile.StreamID}: {ivf.FourCC} of {ivf.Width}x{ivf.Height}, {ivf.Frames.Count} frames of {ivf.Rate}/{ivf.Scale} a second");
             }
             else
             {

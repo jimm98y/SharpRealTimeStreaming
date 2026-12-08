@@ -55,9 +55,10 @@ namespace SharpRTSPServer.Tests
             {
                 bytes.AddRange(new byte[] { 0xFF, Dqt });
                 byte[] table = Enumerable.Range(0, 64).Select(v => (byte)(v + i)).ToArray();
-                int length = table.Length + 2;
+                int length = table.Length + 3;
                 bytes.Add((byte)(length >> 8));
                 bytes.Add((byte)length);
+                bytes.Add((byte)i); // 8 bit precision, the table's id
                 bytes.AddRange(table);
             }
 

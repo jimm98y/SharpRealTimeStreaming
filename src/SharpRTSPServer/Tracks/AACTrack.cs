@@ -22,6 +22,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using SharpRTP;
 
 namespace SharpRTSPServer
 {
@@ -204,88 +205,51 @@ namespace SharpRTSPServer
         /// </summary>
         public override void CreateRtpPackets(List<ReadOnlyMemory<byte>> samples, uint rtpTimestamp, RtpPackets packets)
         {
-            if (FramesPerPacket > 1)
-            {
-                // the frames of one packet: the AU-headers-length, a header of 16 bits of each frame, then the frames - or
-                //  of each frame an AU-headers-length and its header before it
-                bool each = FramesLayout == AACFramesLayout.HeaderBeforeEach;
-                int headers = each ? 0 : 2 + 2 * samples.Count, size = RTP_HEADER_LENGTH + headers + (each ? AU_HEADER_LENGTH * samples.Count : 0);
-                for (int i = 0; i < samples.Count; i++)
-                {
-                    ThrowIfTooLongForAUHeader(samples[i].Length);
-                    size += samples[i].Length;
-                }
-                Span<byte> packet = packets.Rent(size).Span;
-                RTPPacketUtil.WriteHeader(packet, RTPPacketUtil.RTP_VERSION, false, false, 0, true, PayloadType);
-                RTPPacketUtil.WriteTS(packet, rtpTimestamp);
-                if (!each)
-                {
-                    packet[RTP_HEADER_LENGTH] = (byte)((16 * samples.Count) >> 8);
-                    packet[RTP_HEADER_LENGTH + 1] = (byte)(16 * samples.Count);
-                }
-                for (int i = 0, at = RTP_HEADER_LENGTH + headers; i < samples.Count; at += samples[i++].Length)
-                {
-                    if (each)
-                    {
-                        WriteAUHeader(packet.Slice(at), samples[i].Length);
-                        at += AU_HEADER_LENGTH;
-                    }
-                    else
-                    {
-                        packet[RTP_HEADER_LENGTH + 2 + 2 * i] = (byte)(samples[i].Length >> 5);
-                        packet[RTP_HEADER_LENGTH + 3 + 2 * i] = (byte)(samples[i].Length << 3);
-                    }
-                    samples[i].Span.CopyTo(packet.Slice(at));
-                }
-                return;
-            }
-
             for (int i = 0; i < samples.Count; i++)
+                ThrowIfTooLongForAUHeader(samples[i].Length);
+
+            lock (Packetizing)
             {
-                ReadOnlyMemory<byte> frame = samples[i];
-                ThrowIfTooLongForAUHeader(frame.Length);
+                var writer = WriterOf(packets);
+                if (FramesPerPacket <= 1)
+                {
+                    // each frame a packet of its own: of its AU header, or in fragments where it does not fit
+                    var packetizer = _packetizer ??= RTPPayloadFormats.CreatePacketizer(Format());
+                    for (int i = 0; i < samples.Count; i++)
+                        Packetized(packetizer.Packetize(samples[i].Span, rtpTimestamp, writer));
+                    return;
+                }
 
-                // Put the whole Audio Packet into one RTP packet.
-                // 12 is header size when there are no CSRCs or extensions, 4 for the AU header section
-                var size = RTP_HEADER_LENGTH + AU_HEADER_LENGTH + frame.Length;
-                Memory<byte> rtpPacket = packets.Rent(size);
-
-                const bool rtpPadding = false;
-                const bool rtpHasExtension = false;
-                int rtpCsrcCount = 0;
-                const bool rtpMarker = true; // always 1 as this is the last (and only) RTP packet for this audio timestamp
-
-                RTPPacketUtil.WriteHeader(rtpPacket.Span,
-                    RTPPacketUtil.RTP_VERSION, rtpPadding, rtpHasExtension, rtpCsrcCount, rtpMarker, PayloadType);
-
-                // sequence number is set just before send
-                RTPPacketUtil.WriteTS(rtpPacket.Span, rtpTimestamp);
-
-                // The AU header and the frame go straight into the packet. Building them in an array
-                // of their own first meant an allocation and a second copy for every audio frame,
-                // which at forty odd frames a second per stream is steady garbage for nothing.
-                WriteAUHeader(rtpPacket.Span.Slice(RTP_HEADER_LENGTH), frame.Length);
-                frame.Span.CopyTo(rtpPacket.Span.Slice(RTP_HEADER_LENGTH + AU_HEADER_LENGTH));
-
+                // the frames held, a packet of them all: of a packetizer of as many frames a packet, each a frame's 1024
+                //  samples on of the one before's
+                bool each = FramesLayout == AACFramesLayout.HeaderBeforeEach;
+                if (_together == null || _togetherCount != samples.Count || _togetherEach != each)
+                {
+                    _together = RTPPayloadFormats.CreatePacketizer(Format(), new RTPPacketizerOptions { FramesPerPacket = samples.Count, HeaderBeforeEachFrame = each });
+                    (_togetherCount, _togetherEach) = (samples.Count, each);
+                }
+                bool sent = true;
+                for (int i = 0; i < samples.Count; i++)
+                    sent &= _together.Packetize(samples[i].Span, rtpTimestamp + (uint)(i * SAMPLES_PER_FRAME), writer);
+                if (!sent)
+                    _together = null; // of frames it may still hold
+                Packetized(sent);
             }
-
         }
+
+        private const int SAMPLES_PER_FRAME = 1024;
+        private IRTPPacketizer _packetizer, _together;
+        private int _togetherCount;
+        private bool _togetherEach;
+
+        // of the AU headers of the SDP: of 13 bits of size, 3 of index
+        private RTPPayloadFormat Format() => new RTPPayloadFormat("mpeg4-generic", SamplingRate, Channels,
+            "streamType=5;mode=AAC-hbr;sizeLength=13;indexLength=3;indexDeltaLength=3");
 
         /// <summary>
         /// Largest AAC frame that fits the AU-size field, which is sizeLength = 13 bits wide.
         /// </summary>
         internal const int MAX_FRAME_LENGTH = (1 << 13) - 1;
-
-        /// <summary>
-        /// The RTP header, with no CSRCs or extensions.
-        /// </summary>
-        private const int RTP_HEADER_LENGTH = 12;
-
-        /// <summary>
-        /// The AU header section for a single access unit: two bytes saying the section is sixteen
-        /// bits long, then those sixteen bits - a thirteen bit size and a three bit index.
-        /// </summary>
-        private const int AU_HEADER_LENGTH = 4;
 
         private static void ThrowIfTooLongForAUHeader(int frameLength)
         {
@@ -295,17 +259,6 @@ namespace SharpRTSPServer
                 throw new ArgumentOutOfRangeException(nameof(frameLength), frameLength,
                     $"An AAC frame must not be longer than {MAX_FRAME_LENGTH} bytes to fit the 13 bit AU-size field.");
             }
-        }
-
-        private static void WriteAUHeader(Span<byte> destination, int frameLength)
-        {
-            destination[0] = 0x00;
-            destination[1] = 0x10; // 16 bits size of the header
-
-            // the size sits in the top thirteen bits, the AU index in the bottom three
-            int auSize = frameLength << 3;
-            destination[2] = (byte)((auSize >> 8) & 0xFF);
-            destination[3] = (byte)(auSize & 0xFF);
         }
 
         private static int GetAACLevel(int samplingFrequency, int channelConfiguration)

@@ -143,7 +143,8 @@ namespace SharpRTSPServer.Tests
         {
             var track = new H264Track(Sps, Pps);
 
-            var packets = Packetize(track, Nal(0x67, 10), Nal(0x68, 10), Nal(0x65, 10));
+            // too large to go together in one STAP-A
+            var packets = Packetize(track, Nal(0x67, 1000), Nal(0x68, 1000), Nal(0x65, 1000));
 
             Assert.HasCount(3, packets);
             Assert.IsFalse(IsMarkerSet(packets[0]));
@@ -198,6 +199,8 @@ namespace SharpRTSPServer.Tests
             StringAssert.Contains(sdp, "a=rtpmap:96 H264/90000");
             StringAssert.Contains(sdp, "profile-level-id=4D002A"); // 77, 0, 42 in hex
             StringAssert.Contains(sdp, $"sprop-parameter-sets={Convert.ToBase64String(Sps)},{Convert.ToBase64String(Pps)}");
+            // of the STAP-A and FU-A packets it sends: the non-interleaved mode (RFC 6184 6.3)
+            StringAssert.Contains(sdp, "packetization-mode=1");
         }
     }
 }

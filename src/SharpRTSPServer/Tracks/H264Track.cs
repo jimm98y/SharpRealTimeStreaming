@@ -22,6 +22,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using SharpRTP;
 
 namespace SharpRTSPServer
 {
@@ -170,7 +171,9 @@ namespace SharpRTSPServer
             sdp.Append($"m=video 0 RTP/{RtpProfile} {PayloadType}\r\n");
             sdp.Append($"a=control:trackID={ID}\r\n");
             sdp.Append($"a=rtpmap:{PayloadType} {Codec}/{VideoClock}\r\n");
-            sdp.Append($"a=fmtp:{PayloadType} profile-level-id={profileLevelIdStr}; sprop-parameter-sets={spsStr},{ppsStr}\r\n");
+            // packetization-mode=1, the non-interleaved mode (RFC 6184 6.3): of the STAP-A and FU-A packets the packetizer
+            //  sends, which the mode of none given, 0 - a NAL unit a packet - does not allow
+            sdp.Append($"a=fmtp:{PayloadType} packetization-mode=1; profile-level-id={profileLevelIdStr}; sprop-parameter-sets={spsStr},{ppsStr}\r\n");
 
             return sdp;
         }
@@ -183,281 +186,17 @@ namespace SharpRTSPServer
         /// <param name="packets">Where to build them, and what holds them afterwards.</param>
         public override void CreateRtpPackets(List<ReadOnlyMemory<byte>> samples, uint rtpTimestamp, RtpPackets packets)
         {
-            packets.IsKeyFrame = CanStartOn(samples);
-
-            for (int x = 0; x < samples.Count; x++)
+            lock (Packetizing)
             {
-                var rawNal = samples[x];
-                bool lastNal = false;
-                if (x == samples.Count - 1)
-                {
-                    lastNal = true; // last NAL in our nal_array
-                }
-
-                // The H264 Payload could be sent as one large RTP packet (assuming the receiver can handle it)
-                // or as a Fragmented Data, split over several RTP packets with the same Timestamp.
-                bool fragmenting = false;
-
-                int packetMTU = PayloadMTU();
-
-                if (rawNal.Length > packetMTU)
-                {
-                    fragmenting = true;
-                }
-
-                // INDIGO VISION DOES NOT SUPPORT FRAGMENTATION. Send as one jumbo RTP packet and let OS split over MTUs.
-                // NOTE TO SELF... perhaps this was because the SDP did not have the extra packetization flag
-                //  fragmenting = false;
-                if (fragmenting)
-                {
-                    int dataRemaining = rawNal.Length;
-                    int nalPointer = 0;
-                    int startBit = 1;
-                    int endBit = 0;
-
-                    // consume first byte of the raw_nal. It is used in the FU header
-                    byte firstByte = rawNal.Span[0];
-                    nalPointer++;
-                    dataRemaining--;
-
-                    while (dataRemaining > 0)
-                    {
-                        int payloadSize = Math.Min(packetMTU, dataRemaining);
-                        
-                        if (dataRemaining == payloadSize) 
-                            endBit = 1;
-
-                        // 12 is header size. 2 bytes for H264 FU-A header
-                        var fuHeader = 2;
-                        var destSize = 12 + fuHeader + payloadSize;
-                        Memory<byte> rtpPacket = packets.Rent(destSize);
-
-                        // RTP Packet Header
-                        // 0 - Version, P, X, CC, M, PT and Sequence Number
-                        //32 - Timestamp. H264/H265 uses a 90kHz clock
-                        //64 - SSRC
-                        //96 - CSRCs (optional)
-                        //nn - Extension ID and Length
-                        //nn - Extension header
-                        const bool rtpPadding = false;
-                        const bool rtpHasExtension = false;
-                        const int rtpCsrcCount = 0;
-
-                        RTPPacketUtil.WriteHeader(rtpPacket.Span, RTPPacketUtil.RTP_VERSION,
-                            rtpPadding, rtpHasExtension, rtpCsrcCount, lastNal && endBit == 1, PayloadType);
-
-                        // sequence number and SSRC are set just before send
-                        RTPPacketUtil.WriteTS(rtpPacket.Span, rtpTimestamp);
-
-                        // For H264 we need https://www.rfc-editor.org/rfc/rfc6184#page-29
-
-                        // Now append the Fragmentation Header (with Start and End marker) and part of the raw_nal
-                        const byte fBit = 0;
-                        byte nri = (byte)(firstByte >> 5 & 0x03); // Part of the 1st byte of the Raw NAL (NAL Reference ID)
-                        const byte type = 28; // FU-A Fragmentation
-
-                        // FU-A header
-                        rtpPacket.Span[12] = (byte)((fBit << 7) + (nri << 5) + type);
-                        rtpPacket.Span[13] = (byte)((startBit << 7) + (endBit << 6) + (0 << 5) + (firstByte & 0x1F));
-
-                        rawNal.Span.Slice(nalPointer, payloadSize).CopyTo(rtpPacket.Slice(14).Span);
-
-                        nalPointer += payloadSize;
-                        dataRemaining -= payloadSize;
-
-
-                        startBit = 0;
-                    }
-                }
-                else
-                {
-                    // Put the whole NAL into one RTP packet.
-                    // Note some receivers will have maximum buffers and be unable to handle large RTP packets.
-                    // Also with RTP over RTSP there is a limit of 65535 bytes for the RTP packet.
-
-                    // 12 is header size when there are no CSRCs or extensions
-                    Memory<byte> rtpPacket = packets.Rent(12 + rawNal.Length);
-
-                    const bool rtpPadding = false;
-                    const bool rtpHasExtension = false;
-                    const int rtpCsrcCount = 0;
-
-                    RTPPacketUtil.WriteHeader(rtpPacket.Span,
-                        RTPPacketUtil.RTP_VERSION,
-                        rtpPadding,
-                        rtpHasExtension, rtpCsrcCount, lastNal, PayloadType);
-
-                    // sequence number and SSRC are set just before send
-                    RTPPacketUtil.WriteTS(rtpPacket.Span, rtpTimestamp);
-
-                    // Now append the raw NAL
-                    rawNal.CopyTo(rtpPacket.Slice(12));
-
-                }
+                // of a NAL unit larger than a packet, fragments; of small ones together, an aggregate
+                var packetizer = _packetizer ??= (IRTPNalUnitPacketizer)RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat(Codec, VideoClock));
+                var units = NalUnits(samples);
+                packets.IsKeyFrame = packetizer.IsKeyFrame(units);
+                Packetized(packetizer.Packetize(units, rtpTimestamp, WriterOf(packets)));
             }
         }
 
-        /// <summary>IDR - a picture coded without reference to any other.</summary>
-        private const int NAL_IDR = 5;
-
-        /// <summary>Sequence parameter set, which an IDR is normally sent with.</summary>
-        private const int NAL_SPS = 7;
-
-        /// <summary>
-        /// Whether a decoder seeing these NALs and nothing before them could start here.
-        /// </summary>
-        /// <remarks>
-        /// An IDR is the one picture in H264 that refers to nothing earlier. Everything else is
-        /// described in terms of pictures that came before it, so a decoder handed one of those
-        /// first - or handed one whose references were dropped on the way - produces rubbish until
-        /// the next IDR arrives. A parameter set counts too, because an encoder sends those
-        /// immediately before the IDR they describe.
-        /// </remarks>
-        private static bool CanStartOn(List<ReadOnlyMemory<byte>> samples)
-        {
-            for (int i = 0; i < samples.Count; i++)
-            {
-                if (samples[i].Length == 0)
-                {
-                    continue;
-                }
-
-                // IDR and SPS are not adjacent, so each is asked for on its own.
-                if (AnyNalIs(samples[i].Span, NAL_IDR, NAL_IDR, 0x1F, 0)
-                    || AnyNalIs(samples[i].Span, NAL_SPS, NAL_SPS, 0x1F, 0))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        /// <summary>
-        /// The NAL types in a sample, however the sample was handed over.
-        /// </summary>
-        /// <remarks>
-        /// <para>
-        /// These tracks packetise a sample as one raw NAL, which is the shape they document and the
-        /// shape that produces correct RTP. But a sample read straight out of an mp4 carries a four
-        /// byte length in front of each NAL, and one read out of an elementary stream carries a
-        /// start code - and a producer that hands either of those over gets a stream that mostly
-        /// plays, because a decoder is forgiving about a few bytes of rubbish in front of a slice.
-        /// It does not get a keyframe anyone can recognise, because the byte being read is the first
-        /// byte of a length or a start code rather than the NAL header.
-        /// </para>
-        /// <para>
-        /// So the prefix is recognised and stepped over here. This only decides whether a decoder
-        /// could start on the frame; it does not change what is sent.
-        /// </para>
-        /// </remarks>
-        private static bool AnyNalIs(ReadOnlySpan<byte> sample, int firstWanted, int lastWanted, int typeMask, int typeShift)
-        {
-            int at = 0;
-
-            while (at < sample.Length)
-            {
-                int nalStart;
-                int next;
-
-                if (StartsWithStartCode(sample.Slice(at), out int codeLength))
-                {
-                    nalStart = at + codeLength;
-                    next = IndexOfStartCode(sample, nalStart);
-                }
-                else if (at == 0 && TryReadAvccLength(sample, out int declared) && declared > 0
-                         && LENGTH_PREFIX + declared <= sample.Length)
-                {
-                    nalStart = LENGTH_PREFIX;
-                    next = LENGTH_PREFIX + declared;
-                }
-                else
-                {
-                    // A bare NAL, which is what these tracks are documented to take.
-                    nalStart = at;
-                    next = sample.Length;
-                }
-
-                if (nalStart >= sample.Length)
-                {
-                    return false;
-                }
-
-                int type = (sample[nalStart] & typeMask) >> typeShift;
-
-                if (type >= firstWanted && type <= lastWanted)
-                {
-                    return true;
-                }
-
-                if (next <= at)
-                {
-                    return false;
-                }
-
-                at = next;
-            }
-
-            return false;
-        }
-
-        /// <summary>The four byte length an mp4 puts in front of each NAL.</summary>
-        private const int LENGTH_PREFIX = 4;
-
-        private static bool TryReadAvccLength(ReadOnlySpan<byte> sample, out int length)
-        {
-            length = 0;
-
-            if (sample.Length <= LENGTH_PREFIX)
-            {
-                return false;
-            }
-
-            long declared = ((long)sample[0] << 24) | ((long)sample[1] << 16)
-                          | ((long)sample[2] << 8) | sample[3];
-
-            // Only where it accounts for what is actually here. A bare NAL whose first four bytes
-            // happen to read as a plausible length is the thing to avoid, and one that lands exactly
-            // on the end of the sample, or on the start of another NAL, is not a coincidence.
-            if (declared <= 0 || LENGTH_PREFIX + declared > sample.Length)
-            {
-                return false;
-            }
-
-            length = (int)declared;
-            return true;
-        }
-
-        private static bool StartsWithStartCode(ReadOnlySpan<byte> at, out int codeLength)
-        {
-            if (at.Length >= 4 && at[0] == 0 && at[1] == 0 && at[2] == 0 && at[3] == 1)
-            {
-                codeLength = 4;
-                return true;
-            }
-
-            if (at.Length >= 3 && at[0] == 0 && at[1] == 0 && at[2] == 1)
-            {
-                codeLength = 3;
-                return true;
-            }
-
-            codeLength = 0;
-            return false;
-        }
-
-        private static int IndexOfStartCode(ReadOnlySpan<byte> sample, int from)
-        {
-            for (int i = from; i + 2 < sample.Length; i++)
-            {
-                if (sample[i] == 0 && sample[i + 1] == 0 && sample[i + 2] == 1)
-                {
-                    return i > from && sample[i - 1] == 0 ? i - 1 : i;
-                }
-            }
-
-            return sample.Length;
-        }
+        private IRTPNalUnitPacketizer _packetizer;
 
     }
 }

@@ -22,6 +22,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using SharpRTP;
 
 namespace SharpRTSPServer
 {
@@ -137,66 +138,16 @@ namespace SharpRTSPServer
         /// <param name="packets">Where to build them, and what holds them afterwards.</param>
         public override void CreateRtpPackets(List<ReadOnlyMemory<byte>> samples, uint rtpTimestamp, RtpPackets packets)
         {
-            int payloadMTU = PayloadMTU();
-
-            for (int s = 0; s < samples.Count; s++)
+            lock (Packetizing)
             {
-                ReadOnlyMemory<byte> frame = samples[s];
-                bool isLastSample = s == samples.Count - 1;
-
-                int at = 0;
-
-                while (at < frame.Length)
-                {
-                    int remaining = frame.Length - at;
-                    int take = remaining <= payloadMTU ? remaining : CutAt(frame.Span, at, payloadMTU);
-
-                    bool endOfFrame = at + take >= frame.Length;
-
-                    int size = 12 + take;
-                    Memory<byte> rtpPacket = packets.Rent(size);
-
-                    // The marker says this is the last packet of a frame, which is the only thing
-                    // telling a receiver where one ends.
-                    bool rtpMarker = endOfFrame && isLastSample;
-
-                    RTPPacketUtil.WriteHeader(rtpPacket.Span,
-                        RTPPacketUtil.RTP_VERSION, false, false, 0, rtpMarker, PayloadType);
-                    RTPPacketUtil.WriteTS(rtpPacket.Span, rtpTimestamp);
-
-                    frame.Slice(at, take).CopyTo(rtpPacket.Slice(12));
-
-                    at += take;
-                }
+                // of a frame larger than a packet, cut where a start code begins, where there is one
+                var packetizer = _packetizer ??= RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat(Codec, ClockRate));
+                ReadOnlySpan<byte> frame = Joined(samples, packets).Span;
+                packets.IsKeyFrame = packetizer.IsKeyFrame(frame);
+                Packetized(packetizer.Packetize(frame, rtpTimestamp, WriterOf(packets)));
             }
-
         }
 
-        /// <summary>
-        /// How much of the frame to put in the next packet.
-        /// </summary>
-        /// <remarks>
-        /// As much as will fit, but ending just before a start code if one falls in the last part of
-        /// what would be sent - so that a packet begins at a header rather than in the middle of one.
-        /// Only worth doing if it leaves the packet reasonably full; cutting a packet in half to
-        /// tidy a boundary costs more than the boundary is worth.
-        /// </remarks>
-        private static int CutAt(ReadOnlySpan<byte> frame, int from, int payloadMTU)
-        {
-            int limit = from + payloadMTU;
-            int leastWorthTaking = from + (payloadMTU / 2);
-
-            // Backwards from the end, so the cut lands as late as it can while still being at a
-            // header. The first three bytes of a start code are 00 00 01.
-            for (int at = limit - 1; at > leastWorthTaking; at--)
-            {
-                if (frame[at] == 0x01 && frame[at - 1] == 0x00 && frame[at - 2] == 0x00)
-                {
-                    return at - 2 - from;
-                }
-            }
-
-            return payloadMTU;
-        }
+        private IRTPPacketizer _packetizer;
     }
 }

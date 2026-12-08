@@ -19,6 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 30 frames of VP8 of 320x240, of Media Foundation's encoder: MP4 holds no VP8 -->
+    <None Include="vp8.ivf" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\SharpRTSPClient\SharpRTSPClient.csproj" />
 
     <!-- So the client can be tested against the server it is meant to talk to, rather than only

@@ -22,6 +22,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using SharpRTP;
 
 namespace SharpRTSPServer
 {
@@ -166,163 +167,16 @@ namespace SharpRTSPServer
         /// <param name="packets">Where to build them, and what holds them afterwards.</param>
         public override void CreateRtpPackets(List<ReadOnlyMemory<byte>> samples, uint rtpTimestamp, RtpPackets packets)
         {
-            packets.IsKeyFrame = CanStartOn(samples);
-
-            for (int x = 0; x < samples.Count; x++)
+            lock (Packetizing)
             {
-                var rawNal = samples[x];
-                bool lastNal = false;
-                if (x == samples.Count - 1)
-                {
-                    lastNal = true; // last NAL in our nal_array
-                }
-
-                // The H265 Payload could be sent as one large RTP packet (assuming the receiver can handle it)
-                // or as a Fragmented Data, split over several RTP packets with the same Timestamp.
-                bool fragmenting = false;
-
-                int packetMTU = PayloadMTU();
-
-                if (rawNal.Length > packetMTU)
-                {
-                    fragmenting = true;
-                }
-
-                if (fragmenting)
-                {
-                    int dataRemaining = rawNal.Length;
-                    int nalPointer = 0;
-                    int startBit = 1;
-                    int endBit = 0;
-
-                    // consume first byte of the raw_nal. It is used in the FU header
-                    byte firstByte = rawNal.Span[0];
-                    nalPointer++;
-                    dataRemaining--;
-
-                    byte secondByte = rawNal.Span[1];
-                    nalPointer++;
-                    dataRemaining--;
-
-                    while (dataRemaining > 0)
-                    {
-                        int payloadSize = Math.Min(packetMTU, dataRemaining);
-                        
-                        if (dataRemaining == payloadSize) 
-                            endBit = 1;
-
-                        // 12 is header size. 3 bytes for H265 FU-A header
-                        var fuHeader = 3;
-                        var destSize = 12 + fuHeader + payloadSize;
-                        Memory<byte> rtpPacket = packets.Rent(destSize);
-
-                        // RTP Packet Header
-                        // 0 - Version, P, X, CC, M, PT and Sequence Number
-                        //32 - Timestamp. H265 uses a 90kHz clock
-                        //64 - SSRC
-                        //96 - CSRCs (optional)
-                        //nn - Extension ID and Length
-                        //nn - Extension header
-                        const bool rtpPadding = false;
-                        const bool rtpHasExtension = false;
-                        const int rtpCsrcCount = 0;
-
-                        RTPPacketUtil.WriteHeader(rtpPacket.Span, RTPPacketUtil.RTP_VERSION,
-                            rtpPadding, rtpHasExtension, rtpCsrcCount, lastNal && endBit == 1, PayloadType);
-
-                        // sequence number and SSRC are set just before send
-                        RTPPacketUtil.WriteTS(rtpPacket.Span, rtpTimestamp);
-
-                        // For H265 we need https://www.rfc-editor.org/rfc/rfc7798#section-4.4.3
-
-                        // Now append the Fragmentation Header (with Start and End marker) and part of the raw_nal
-                        const byte fBit = 0;
-                        byte nalType = (byte)((firstByte & 0x7E) >> 1);
-                        const byte type = 49; // FU Fragmentation
-
-                        // PayloadHdr
-                        rtpPacket.Span[12] = (byte)((fBit << 7) | ((type << 1) & 0x7E) | (firstByte & 0x1));
-                        rtpPacket.Span[13] = secondByte;
-
-                        // FU header
-                        rtpPacket.Span[14] = (byte)((startBit << 7) | (endBit << 6) | nalType);
-
-                        rawNal.Span.Slice(nalPointer, payloadSize).CopyTo(rtpPacket.Slice(15).Span);
-
-                        nalPointer += payloadSize;
-                        dataRemaining -= payloadSize;
-
-
-                        startBit = 0;
-                    }
-                }
-                else
-                {
-                    // Put the whole NAL into one RTP packet.
-                    // Note some receivers will have maximum buffers and be unable to handle large RTP packets.
-                    // Also with RTP over RTSP there is a limit of 65535 bytes for the RTP packet.
-
-                    // 12 is header size when there are no CSRCs or extensions
-                    Memory<byte> rtpPacket = packets.Rent(12 + rawNal.Length);
-
-                    const bool rtpPadding = false;
-                    const bool rtpHasExtension = false;
-                    const int rtpCsrcCount = 0;
-
-                    RTPPacketUtil.WriteHeader(rtpPacket.Span,
-                        RTPPacketUtil.RTP_VERSION,
-                        rtpPadding,
-                        rtpHasExtension, rtpCsrcCount, lastNal, PayloadType);
-
-                    // sequence number and SSRC are set just before send
-                    RTPPacketUtil.WriteTS(rtpPacket.Span, rtpTimestamp);
-
-                    // Now append the raw NAL
-                    rawNal.CopyTo(rtpPacket.Slice(12));
-
-                }
+                // of a NAL unit larger than a packet, fragments; of small ones together, an aggregate
+                var packetizer = _packetizer ??= (IRTPNalUnitPacketizer)RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat(Codec, VideoClock));
+                var units = NalUnits(samples);
+                packets.IsKeyFrame = packetizer.IsKeyFrame(units);
+                Packetized(packetizer.Packetize(units, rtpTimestamp, WriterOf(packets)));
             }
         }
 
-        /// <summary>
-        /// The lowest and highest NAL types that a decoder may start on - BLA_W_LP through CRA_NUT,
-        /// which H265 calls an intra random access point.
-        /// </summary>
-        private const int NAL_FIRST_IRAP = 16;
-        private const int NAL_LAST_IRAP = 23;
-
-        /// <summary>Video, sequence and picture parameter sets, sent just before the picture they describe.</summary>
-        private const int NAL_FIRST_PARAMETER_SET = 32;
-        private const int NAL_LAST_PARAMETER_SET = 34;
-
-        /// <summary>
-        /// Whether a decoder seeing these NALs and nothing before them could start here.
-        /// </summary>
-        /// <remarks>
-        /// Anything that is not a random access point is described in terms of pictures that came
-        /// before it, so a decoder handed one first - or handed one whose references were dropped on
-        /// the way - produces rubbish until the next one arrives. The NAL type sits in six bits of
-        /// the first header byte here, not five as in H264.
-        /// </remarks>
-        private static bool CanStartOn(List<ReadOnlyMemory<byte>> samples)
-        {
-            for (int i = 0; i < samples.Count; i++)
-            {
-                if (samples[i].Length == 0)
-                {
-                    continue;
-                }
-
-                int nalType = (samples[i].Span[0] & 0x7E) >> 1;
-
-                if ((nalType >= NAL_FIRST_IRAP && nalType <= NAL_LAST_IRAP)
-                    || (nalType >= NAL_FIRST_PARAMETER_SET && nalType <= NAL_LAST_PARAMETER_SET))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
+        private IRTPNalUnitPacketizer _packetizer;
     }
 }

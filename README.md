@@ -27,7 +27,8 @@ client.ReceivedData += (sender, e) => { ... }
 information from the SDP - SPS/PPS and the like - in `e.StreamConfigurationData`.
 
 `ReceivedData` carries the frame in `e.Data`, and the same `e.TrackIndex` and `e.Kind` so you can
-tell which track it came from. `ReceivedRawRTP` and `ReceivedRawRTCP` report the packets themselves
+tell which track it came from: of H.264, H.265 and H.266 each NAL unit behind its start code, of AV1
+each OBU with its size field, of the others the frame whole (see [SharpRTP](#sharprtp)). `ReceivedRawRTP` and `ReceivedRawRTCP` report the packets themselves
 the same way.
 
 For re-connection, you can optionally subscribe the `Stopped` event:
@@ -338,6 +339,61 @@ byte[] rtcp = RTCPUtilities.CreateCompoundPacket(
     RTCPUtilities.CreateReceiverReport(new ReceiverReport { SSRC = ssrc }),
     RTCPUtilities.CreateSourceDescription(ssrc, "client@example.com"));
 ```
+
+## SharpRTP
+
+RTP payload formats of no transport: the packets of an encoded frame, and the frames of the packets.
+A packetizer writes payloads and markers, and the caller wraps each in its own RTP header, so the same
+code serves RTSP, WebRTC or anything else that sends RTP. A depacketizer is given the packets of a
+source in order and hands back each whole frame, or says one was lost: of video, a key frame to ask for.
+
+| Encoding name | Payload format | A frame is |
+|---|---|---|
+| H264, H265, H266 | RFC 6184, 7798, 9328 | an access unit of Annex B |
+| AV1 | AV1 RTP v1.0 | a temporal unit of OBUs of their sizes |
+| VP9, VP8 | RFC 9628, 7741 | a frame |
+| JPEG | RFC 2435 | a baseline JPEG, 4:2:2 or 4:2:0, of the standard Huffman tables |
+| MP4V-ES | RFC 6416 | a frame |
+| vnd.onvif.metadata | ONVIF Streaming | a document, framed of the marker |
+| mpeg4-generic | RFC 3640 | an AAC access unit, of an ADTS header or not |
+| AMR, AMR-WB | RFC 4867 | frames of the storage format |
+| MP2T | RFC 2250 | transport packets |
+| opus, PCMU, PCMA, G722, G726-16/24/32/40, AAL2-G726-16/24/32/40 | RFC 3551; AAL2 of ITU-T I.366.2 | a frame a packet |
+
+```cs
+var format = new RTPPayloadFormat("H264", 90000, fmtp: "packetization-mode=1");
+IRTPPacketizer packetizer = RTPPayloadFormats.CreatePacketizer(format);
+packetizer.Packetize(accessUnit, rtpTimestamp, writer);          // writer: IRTPPayloadWriter
+
+IRTPDepacketizer depacketizer = RTPPayloadFormats.CreateDepacketizer(format);
+depacketizer.Depacketize(payload, sequenceNumber, rtpTimestamp, marker, sink); // sink: IRTPFrameSink
+```
+
+`IsKeyFrame` tells whether a viewer joining could start on a frame. Of VP8, VP9 and AV1, a depacketizer hands
+back nothing before the first key frame or sequence header, and says so as it would of a frame lost. Of JPEG,
+it reads ONVIF's header extension of an image larger than 2040 pixels (`IRTPHeaderExtensionReader`).
+`RTPPacketizerOptions.FramesPerPacket` sends several AAC access units in a packet. The packetizers of H.264,
+H.265 and H.266 are `IRTPNalUnitPacketizer`s too: they take an access unit's NAL units apart, as a list of
+`ReadOnlyMemory<byte>`, with no need to join them in Annex B first.
+
+Sending and receiving allocate nothing once their buffers have grown to the stream. A writer that also implements
+`IRTPPayloadPartsWriter` is given a fragment's payload header and its data apart, and saves a copy of the data.
+
+The server's tracks and the client are built on it:
+
+- A track hands its samples to the packetizer of its codec. Small NAL units and OBUs go together in one packet
+  (STAP-A, AP, an AV1 packet of several OBU elements), and an AAC frame larger than a packet goes in fragments.
+  H.264, H.265 and H.266 NAL units may be bare, behind a start code, or behind an mp4's four byte length, which
+  is taken off. Several samples of VP8, MPEG-4 Visual or metadata are the parts of one frame; several of VP9, the
+  frames of one picture, sent as their superframe.
+- The client's `ReceivedData` hands out each frame as its depacketizer makes it whole: of AAC, one access unit
+  an event. A frame of a lost packet is dropped rather than handed out broken, and of VP8, VP9 and AV1 nothing
+  is handed out before the first key frame. AAC of `AAC-lbr` and AMR-WB are played too, and G.722 of its static
+  payload type 9. G.726 of AAL2's packing (`AAL2-G726-32`, as ffmpeg's encoder sends it) is handed out packed as
+  RFC 3551's `G726-32` is, and reported under that name, so a caller reads one layout whichever the server sends.
+
+[SharpWebRTC](https://github.com/jimm98y/SharpWebRTC) is built on it too: its `PeerConnection.SendFrame` and
+`FrameReceived` use these packetizers and depacketizers, and its packet writer takes the payload in parts.
 
 ## Logging
 
