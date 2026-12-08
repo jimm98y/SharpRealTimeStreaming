@@ -389,8 +389,41 @@ namespace SharpRTP
     }
 
     /// <summary>The start codes of Annex B (H.264 B, H.265 B, H.266 B), of every codec of NAL units.</summary>
-    internal static class AnnexB
+    public static class AnnexB
     {
+        /// <summary>
+        /// The NAL units of an access unit of Annex B - a frame of the H.264, H.265 or H.266 depacketizer - each behind its
+        /// start code, added to <paramref name="nalUnits"/> as slices of the access unit: nothing copied.
+        /// </summary>
+        /// <remarks>
+        /// Bytes before the first start code are of no NAL unit and left out; of no start code at all, the access unit is
+        /// taken for one NAL unit. A start code of nothing after it is left out too.
+        /// </remarks>
+        /// <param name="accessUnit">The access unit.</param>
+        /// <param name="nalUnits">Where its NAL units are added, in order.</param>
+        public static void Split(ReadOnlyMemory<byte> accessUnit, ICollection<ReadOnlyMemory<byte>> nalUnits)
+        {
+            if (nalUnits == null)
+                throw new ArgumentNullException(nameof(nalUnits));
+            ReadOnlySpan<byte> span = accessUnit.Span;
+            int start = NextStartCode(span, 0, out int length);
+            if (start < 0)
+            {
+                if (span.Length > 0)
+                    nalUnits.Add(accessUnit);
+                return;
+            }
+            while (start >= 0)
+            {
+                int next = NextStartCode(span, start + length, out int nextLength);
+                int end = next < 0 ? span.Length : next;
+                if (end - start > length)
+                    nalUnits.Add(accessUnit.Slice(start, end - start));
+                start = next;
+                length = nextLength;
+            }
+        }
+
         /// <summary>The length of a start code at the data's start: 3 or 4 bytes, or 0 of none.</summary>
         internal static int StartCodeLength(ReadOnlySpan<byte> data)
         {

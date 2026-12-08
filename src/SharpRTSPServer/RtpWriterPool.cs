@@ -88,6 +88,7 @@ namespace SharpRTSPServer
 
         private int _busy;
         private volatile bool _watching;
+        private Thread _watchdog;
         private volatile bool _stopping;
 
         public RtpWriterPool(ILogger logger, int maxThreads)
@@ -159,6 +160,19 @@ namespace SharpRTSPServer
                 // in the queue until the next one came along.
                 lock (_watchGate)
                 {
+                    // stood down: parked until a connection has something to send, and woken of StartWatchdog - not a
+                    //  thread made again of each, which of a stream written faster than this looks was one every few of
+                    //  its looks, fifteen a second, of an OS thread and 200 bytes each
+                    while (!_watching && !_stopping)
+                    {
+                        Monitor.Wait(_watchGate);
+                    }
+
+                    if (_stopping)
+                    {
+                        return;
+                    }
+
                     Monitor.Wait(_watchGate, STUCK_AFTER);
                 }
 
@@ -172,16 +186,16 @@ namespace SharpRTSPServer
                     // Nothing being written and nothing waiting to be, so there is nothing that
                     // could be stuck. It stands down rather than waking twenty times a second for
                     // the life of a server that may have no clients at all; the next connection with
-                    // something to send starts it again.
+                    // something to send wakes it again.
                     if (_runnable.IsEmpty && Volatile.Read(ref _busy) == 0)
                     {
                         _watching = false;
 
-                        // a connection queued as this was stopping saw it watching, and did not start it
+                        // a connection queued as this was stopping saw it watching, and did not wake it
                         Interlocked.MemoryBarrier();
                         if (_runnable.IsEmpty)
                         {
-                            return;
+                            continue;
                         }
 
                         _watching = true;
@@ -198,6 +212,7 @@ namespace SharpRTSPServer
         /// <summary>
         /// Called under <see cref="_gate"/>.
         /// </summary>
+        // under _gate: the watchdog made of the first connection with something to send, then woken where it is parked
         private void StartWatchdog()
         {
             if (_watching)
@@ -207,13 +222,22 @@ namespace SharpRTSPServer
 
             _watching = true;
 
-            var watchdog = new Thread(Watch)
+            if (_watchdog == null)
             {
-                IsBackground = true,
-                Name = "RTSP send watchdog",
-            };
+                _watchdog = new Thread(Watch)
+                {
+                    IsBackground = true,
+                    Name = "RTSP send watchdog",
+                };
 
-            watchdog.Start();
+                _watchdog.Start();
+                return;
+            }
+
+            lock (_watchGate)
+            {
+                Monitor.Pulse(_watchGate);
+            }
         }
 
         /// <summary>

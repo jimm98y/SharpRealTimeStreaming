@@ -20,6 +20,7 @@
 // SOFTWARE.
 
 using System;
+using System.Collections.Generic;
 
 namespace SharpRTP
 {
@@ -75,8 +76,28 @@ namespace SharpRTP
     /// The OBUs of AV1 (AV1 5.3): of a header of a forbidden bit, the type of 4 bits, obu_extension_flag, obu_has_size_field
     /// and a reserved bit, then of the extension a byte of temporal and spatial ids; of the size field, its payload's size of leb128.
     /// </summary>
-    internal static class Av1
+    public static class Av1
     {
+        /// <summary>
+        /// The OBUs of a temporal unit of the low overhead bitstream format - a frame of the AV1 depacketizer - each of its
+        /// header and size field, added to <paramref name="obus"/> as slices of the temporal unit: nothing copied. An OBU
+        /// of no size field is taken to run to the end.
+        /// </summary>
+        /// <param name="temporalUnit">The temporal unit.</param>
+        /// <param name="obus">Where its OBUs are added, in order.</param>
+        /// <param name="temporalDelimiter">Whether its temporal delimiter is added too: of false, it is left out.</param>
+        public static void Split(ReadOnlyMemory<byte> temporalUnit, ICollection<ReadOnlyMemory<byte>> obus, bool temporalDelimiter = false)
+        {
+            if (obus == null)
+                throw new ArgumentNullException(nameof(obus));
+            ReadOnlySpan<byte> span = temporalUnit.Span;
+            for (int offset = 0; NextObu(span, ref offset, out int type, out int start, out _);)
+            {
+                if (temporalDelimiter || type != TemporalDelimiter)
+                    obus.Add(temporalUnit.Slice(start, offset - start));
+            }
+        }
+
         internal const int SequenceHeader = 1;
         internal const int TemporalDelimiter = 2;
         internal const int TileList = 8;

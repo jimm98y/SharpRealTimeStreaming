@@ -84,9 +84,9 @@ namespace SharpRTSPClient
             var frame = new ReadOnlyMemory<byte>(buffer, offset, count);
             _units.Clear();
             if (_shape == FrameUnits.NalUnits)
-                NalUnits(frame);
+                AnnexB.Split(frame, _units);
             else if (_shape == FrameUnits.Obus)
-                Obus(frame);
+                Av1.Split(frame, _units);
             else if (_shape == FrameUnits.Aal2G726)
                 _units.Add(Rfc3551Packed(frame.Span));
             else
@@ -97,23 +97,6 @@ namespace SharpRTSPClient
         }
 
         public void Lost() => _client.FrameLost(_track);
-
-        private static ReadOnlySpan<byte> StartCode => new byte[] { 0, 0, 0, 1 };
-
-        // the NAL units of an access unit, each behind its start code of 4 bytes, as the depacketizer writes them: of a
-        //  NAL unit, none in it - its emulation prevention sees to that
-        private void NalUnits(ReadOnlyMemory<byte> frame)
-        {
-            ReadOnlySpan<byte> span = frame.Span;
-            for (int start = 0; start < span.Length;)
-            {
-                int from = start + StartCode.Length;
-                int at = from < span.Length ? span.Slice(from).IndexOf(StartCode) : -1;
-                int end = at < 0 ? span.Length : from + at;
-                _units.Add(frame.Slice(start, end - start));
-                start = end;
-            }
-        }
 
         // the codewords of AAL2-G726, each read from the most significant bit on, written from the least significant bit
         //  on as RFC 3551 packs them; of the frame's bits, those of no whole codeword dropped
@@ -134,37 +117,6 @@ namespace SharpRTSPClient
                     packed[(at + j) >> 3] |= (byte)(((codeword >> j) & 1) << ((at + j) & 7));
             }
             return new ReadOnlyMemory<byte>(_repacked, 0, frame.Length);
-        }
-
-        private const int OBU_TEMPORAL_DELIMITER = 2;
-
-        // the OBUs of a temporal unit of the low overhead bitstream format, each of its size field as the depacketizer
-        //  writes them, but the temporal delimiter it begins with
-        private void Obus(ReadOnlyMemory<byte> frame)
-        {
-            ReadOnlySpan<byte> span = frame.Span;
-            for (int at = 0; at < span.Length;)
-            {
-                int type = (span[at] >> 3) & 0x0F;
-                int end = span.Length;
-                if ((span[at] & 0x02) != 0)
-                {
-                    // leb128: seven bits a byte, the least significant first
-                    int i = at + ((span[at] & 0x04) != 0 ? 2 : 1);
-                    long size = 0;
-                    for (int shift = 0; i < span.Length && shift < 56; shift += 7)
-                    {
-                        byte b = span[i++];
-                        size |= (long)(b & 0x7F) << shift;
-                        if ((b & 0x80) == 0)
-                            break;
-                    }
-                    end = (int)Math.Min(span.Length, i + size);
-                }
-                if (type != OBU_TEMPORAL_DELIMITER)
-                    _units.Add(frame.Slice(at, end - at));
-                at = end;
-            }
         }
     }
 }
