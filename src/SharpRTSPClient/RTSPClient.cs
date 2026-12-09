@@ -1,4 +1,4 @@
-﻿// SharpRTSPClient
+// SharpRTSPClient
 // Copyright (C) 2026 Lukas Volf
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -1115,7 +1115,7 @@ namespace SharpRTSPClient
         }
 
         private void StopClient()
-        {
+        {     
             // Only when there is a session to tear down. Stopping during the handshake - refusing a
             // stream that came without the key it needs, say - used to send a TEARDOWN naming no
             // session at all, which the server can only answer with "session not found".
@@ -1206,6 +1206,7 @@ namespace SharpRTSPClient
                 }
 
                 _rtspSocket = null; // closed by rtspClient.Stop()
+                _authentication = null;//Clear the old certification, and a new certification must be applied for after each Stop() operation
             }
         }
 
