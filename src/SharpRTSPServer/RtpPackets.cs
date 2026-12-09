@@ -77,14 +77,21 @@ namespace SharpRTSPServer
         /// </remarks>
         private static readonly RtpPackets[] Spare = new RtpPackets[MOST_SPARE];
 
+        // the packets a frame's lists have room for at first: of a key frame of 90 KB, of 1400 bytes a packet. Of lists grown
+        //  only of what each held, the pool's many grew of their first key frame each, long after the stream started
+        private const int TYPICAL_PACKETS = 64;
+
         /// <summary>
         /// How many are kept for reuse. A burst must not leave a pool the size of the burst behind
         /// it; past this they are simply made and dropped, as they all were before.
         /// </summary>
-        // of 1000 streams fed at one wake-up of a timer, a frame of each out at once: of 64, the rest made and dropped of each
-        private const int MOST_SPARE = 1024;
+        // of 1000 streams fed at one wake-up of a timer, a frame of each out at once: of 64, the rest made and dropped of each.
+        //  Of 1024, of 1000 streams whose clients were behind, frames of a few each were out at once, and of each time they
+        //  caught up the rest were dropped, made again of the next - 3.5 MB/s. Of a frame's lists of 64 packets, 1.5 KB each:
+        //  of all of them spare, 6 MB
+        private const int MOST_SPARE = 4096;
 
-        private readonly List<byte[]> _rented = new List<byte[]>();
+        private readonly List<byte[]> _rented = new List<byte[]>(TYPICAL_PACKETS);
 
         /// <summary>
         /// Whether these have been given back, so that giving them back twice cannot happen.
@@ -100,7 +107,7 @@ namespace SharpRTSPServer
         /// The packets themselves. Held as the concrete list so that whatever sends them can walk it
         /// by index without an enumerator.
         /// </summary>
-        internal readonly List<Memory<byte>> Items = new List<Memory<byte>>();
+        internal readonly List<Memory<byte>> Items = new List<Memory<byte>>(TYPICAL_PACKETS);
 
         /// <summary>
         /// Whether a decoder could start on this frame, having seen nothing before it.
