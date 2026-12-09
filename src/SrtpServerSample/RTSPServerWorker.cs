@@ -242,7 +242,7 @@ namespace SrtpServerSample
         /// </remarks>
         private const int PACING_MAX_PER_WAKE = 4;
 
-        private static void StartFileAgain(MediaFileReader reader, IEnumerable<KeyValuePair<uint, TrackContext>> tracks)
+        private static void StartFileAgain(MediaFileReader reader, Dictionary<uint, TrackContext> tracks)
         {
             reader.LoopOffsetSeconds += reader.FurthestSeconds;
             reader.FurthestSeconds = 0;
