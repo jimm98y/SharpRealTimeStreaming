@@ -220,6 +220,16 @@ server.SessionTimeout = TimeSpan.FromMinutes(5);
 
 `Timeout.InfiniteTimeSpan` or `TimeSpan.Zero` turns the timeout off: connections are then dropped only once their socket is closed or fails, so a client that vanishes without closing it holds its connection and UDP ports until the server stops - prefer a long timeout to none. RTSPServerApp takes it, in seconds, from `RTSPServerApp:SessionTimeoutSeconds` (`0` for none).
 
+### Packet buffers
+
+Every stream's packets are built in buffers of one pool, which keeps up to `RtpPackets.PooledBuffersPerSize` spare buffers of each size (16384 by default). The number of buffers lent out is not limited, but whenever it rises by more than that since it was last lower, the difference is allocated, and when it falls by more, the surplus is dropped. Once none of a packet's size is spare, one of the next size up is lent, so packets of one size can swing by up to twice the setting, half of it in buffers twice as long. A server of many streams fed in step - the same file looped on hundreds of streams at once, whose kept keyframes are all replaced together - can swing past it. Raise it before the first stream is fed; the spare buffers are kept for the life of the process:
+
+```cs
+RtpPackets.PooledBuffersPerSize = 65536;
+```
+
+RTSPServerApp takes it from `RTSPServerApp:PooledBuffersPerSize`.
+
 The server challenges clients with **Digest** access authentication by default. Basic is available for clients and hardware decoders that cannot do Digest, but it is off unless you ask for it:
 
 ```cs
