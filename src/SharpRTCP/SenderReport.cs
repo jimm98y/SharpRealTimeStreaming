@@ -25,8 +25,8 @@ using System.Collections.Generic;
 namespace SharpRTCP
 {
     /// <summary>
-    /// A sender report (RFC 3550 6.4.1): the sender's wall clock - NTP - at an RTP timestamp of its stream, which is what
-    /// puts the streams of one sender on one clock, and what it has sent so far.
+    /// A sender report (RFC 3550 6.4.1): the sender's wall clock time (NTP) paired with an RTP timestamp of its stream,
+    /// which is what puts all of one sender's streams on one clock, plus how much it has sent so far.
     /// </summary>
     public sealed class SenderReport
     {
@@ -36,19 +36,19 @@ namespace SharpRTCP
         /// <summary>The sender's SSRC.</summary>
         public uint SSRC { get; set; }
 
-        /// <summary>The NTP timestamp as it was sent: 32 bits of seconds since 1900, then 32 of their fraction.</summary>
+        /// <summary>The NTP timestamp as sent: 32 bits of seconds since 1900, then 32 bits of fractional seconds.</summary>
         public ulong NTPTimestamp { get; set; }
 
         public uint RTPTimestamp { get; set; }
 
-        /// <summary>How many RTP packets the sender has sent: 0 of one that has sent nothing yet, whose pairing is of no stream.</summary>
+        /// <summary>How many RTP packets the sender has sent: 0 if it has sent nothing yet, in which case its pairing belongs to no stream.</summary>
         public uint PacketCount { get; set; }
 
         public uint OctetCount { get; set; }
 
         /// <summary>
-        /// Of a sender that receives too, a block about each source it receives (RFC 3550 6.4.1), as a receiver report has
-        /// them: see <see cref="ReceiverReport"/>.
+        /// For a sender that also receives, a block about each source it receives (RFC 3550 6.4.1), as in a receiver report:
+        /// see <see cref="ReceiverReport"/>.
         /// </summary>
         public List<ReportBlock> Reports { get; } = new List<ReportBlock>();
 
@@ -60,11 +60,11 @@ namespace SharpRTCP
 
         /// <summary>
         /// The middle 32 bits of the NTP timestamp: what a report block echoes back as its last sender report, which the
-        /// sender matches to the report it sent and works out the round trip of.
+        /// sender matches to the report it sent to work out the round trip.
         /// </summary>
         public uint CompactNTP => (uint)(NTPTimestamp >> 16);
 
-        /// <summary>A time as an NTP timestamp: of 32 bits of seconds since 1900, then 32 of their fraction - of 2^32ths.</summary>
+        /// <summary>Converts a time to an NTP timestamp: 32 bits of seconds since 1900, then 32 bits of fraction in units of 2^-32 s.</summary>
         public static ulong ToNTPTimestamp(DateTime time)
         {
             double seconds = (time.ToUniversalTime() - NTPEpoch).TotalSeconds;

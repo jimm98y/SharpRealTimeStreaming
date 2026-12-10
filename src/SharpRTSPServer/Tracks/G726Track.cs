@@ -120,7 +120,7 @@ namespace SharpRTSPServer
         {
             lock (Packetizing)
             {
-                // each sample a packet of its own, marked
+                // each sample in a packet of its own, with the marker bit set
                 var packetizer = _packetizer ??= CreatePacketizer(new RTPPayloadFormat(Codec, SamplingRate, 1));
                 var writer = WriterOf(packets);
                 for (int i = 0; i < samples.Count; i++)

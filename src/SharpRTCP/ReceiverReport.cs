@@ -24,16 +24,16 @@ using System.Collections.Generic;
 namespace SharpRTCP
 {
     /// <summary>
-    /// A receiver report (RFC 3550 6.4.2): of who receives, a report block about each source it receives - what of it
-    /// arrived, how unevenly, and which of its sender reports it answers. Of no block, it says only that the receiver is
-    /// there.
+    /// A receiver report (RFC 3550 6.4.2): sent by a receiver, with a report block about each source it receives - how much
+    /// of it arrived, how unevenly, and which of the source's sender reports it answers. With no blocks, it says only that
+    /// the receiver is there.
     /// </summary>
     public sealed class ReceiverReport
     {
-        /// <summary>The SSRC of who sends the report: the receiver.</summary>
+        /// <summary>The SSRC of the report's sender: the receiver.</summary>
         public uint SSRC { get; set; }
 
-        /// <summary>A block about each source received, each of its <see cref="ReportBlock.SSRC"/>; at most 31 are written.</summary>
+        /// <summary>One block per source received, identified by its <see cref="ReportBlock.SSRC"/>; at most 31 are written.</summary>
         public List<ReportBlock> Reports { get; } = new List<ReportBlock>();
 
         public override string ToString() => $"RR {SSRC:X8} of {Reports.Count} blocks";

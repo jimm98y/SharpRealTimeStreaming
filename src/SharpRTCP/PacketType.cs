@@ -21,7 +21,7 @@
 
 namespace SharpRTCP
 {
-    /// <summary>The types of RTCP packets (RFC 3550 12.1, RFC 4585 6.1): the second byte of each.</summary>
+    /// <summary>The types of RTCP packets (RFC 3550 12.1, RFC 4585 6.1), carried in the second byte of each packet.</summary>
     public static class PacketType
     {
         public const int SenderReport = 200;

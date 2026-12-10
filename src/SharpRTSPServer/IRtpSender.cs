@@ -42,7 +42,7 @@ namespace SharpRTSPServer
         /// </para>
         /// </remarks>
         /// <param name="streamID">Which stream the frame belongs to.</param>
-        /// <param name="streamType">Which track of it, by the track's ID.</param>
+        /// <param name="streamType">Which of its tracks, by the track's ID.</param>
         /// <param name="rtpTimestamp">RTP timestamp in the timescale of the track.</param>
         /// <param name="packets">The packets, already built, and the memory holding them.</param>
         void FeedInRawRTP(string streamID, int streamType, uint rtpTimestamp, RtpPackets packets);

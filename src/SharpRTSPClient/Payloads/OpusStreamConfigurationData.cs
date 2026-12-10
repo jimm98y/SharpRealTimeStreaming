@@ -60,7 +60,7 @@ namespace SharpRTSPClient
         public bool UseDtx { get; set; }
 
         /// <summary>
-        /// sprop-maxcapturerate: the most the sender captures at, in Hz; 48000 where the SDP gives none.
+        /// sprop-maxcapturerate: the maximum rate the sender captures at, in Hz; 48000 where the SDP gives none.
         /// </summary>
         public int SpropMaxCaptureRate { get; set; } = 48000;
 

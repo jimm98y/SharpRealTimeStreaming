@@ -53,15 +53,16 @@ namespace SharpRTSPClient.Tests
         private const int FRAMES = 1000;
 
         /// <summary>
-        /// What one packet may cost the client, receiving.
+        /// How much the client may allocate per packet it receives.
         /// </summary>
         /// <remarks>
         /// <para>
-        /// Measured at 2 bytes. The frames are SharpRTP's depacketizers', in buffers they reuse, handed
-        /// out of lists the client reuses; with SharpRTSP's payload parsers, which built a frame object
-        /// and two arrays a frame, it was 635 to 643. The 41 to 49 left after them were the server's:
-        /// the watchdog of its writers made again as a new thread whenever it found nothing to watch -
-        /// about fifteen a second, of this test's sixty-odd packets a second.
+        /// Measured at 2 bytes. The frames come from SharpRTP's depacketizers, in buffers they reuse,
+        /// and are handed out in lists the client reuses; with SharpRTSP's payload parsers, which built
+        /// a frame object and two arrays per frame, it was 635 to 643. The 41 to 49 bytes left after
+        /// those were gone came from the server: its writers' watchdog was created again as a new thread
+        /// whenever it found nothing to watch - about fifteen times a second, against this test's
+        /// sixty-odd packets a second.
         /// </para>
         /// <para>
         /// The bar is well above that because this is a whole-process measurement on whatever

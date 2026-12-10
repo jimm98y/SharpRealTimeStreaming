@@ -178,27 +178,6 @@ namespace SrtpServerSample
         private readonly object _syncRoot = new object();
 
         /// <summary>
-        /// The timescale the container counts a track presentation times in, which is what
-        /// sample.PTS is expressed in - not the same thing as the track object timescale.
-        /// </summary>
-        /// <summary>
-        /// Starts the file again, carrying the playout clock forward over the join.
-        /// </summary>
-        /// <remarks>
-        /// <para>
-        /// Every track goes back to the beginning together, whichever of them ran out. They used to
-        /// go back one at a time, as each noticed its own end - so a file whose sound is longer than
-        /// its picture restarted the picture while the sound played on, and the two were that far
-        /// apart from then on, and further again every time round.
-        /// </para>
-        /// <para>
-        /// The offset advances by the furthest any track reached, so nothing is sent with a
-        /// timestamp it has already used. Whatever the longer track had left is not sent: a loop has
-        /// to cut somewhere, and cutting both tracks at the same instant is what keeps them
-        /// together.
-        /// </para>
-        /// </remarks>
-        /// <summary>
         /// How near the beginning of a file counts as the file having started again.
         /// </summary>
         /// <remarks>
@@ -242,6 +221,23 @@ namespace SrtpServerSample
         /// </remarks>
         private const int PACING_MAX_PER_WAKE = 4;
 
+        /// <summary>
+        /// Starts the file again, carrying the playout clock forward over the join.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Every track goes back to the beginning together, whichever of them ran out. They used to
+        /// go back one at a time, as each noticed its own end - so a file whose sound is longer than
+        /// its picture restarted the picture while the sound played on, and the two were that far
+        /// apart from then on, and further again every time round.
+        /// </para>
+        /// <para>
+        /// The offset advances by the furthest any track reached, so nothing is sent with a
+        /// timestamp it has already used. Whatever the longer track had left is not sent: a loop has
+        /// to cut somewhere, and cutting both tracks at the same instant is what keeps them
+        /// together.
+        /// </para>
+        /// </remarks>
         private static void StartFileAgain(MediaFileReader reader, Dictionary<uint, TrackContext> tracks)
         {
             reader.LoopOffsetSeconds += reader.FurthestSeconds;
@@ -258,6 +254,10 @@ namespace SrtpServerSample
             }
         }
 
+        /// <summary>
+        /// The timescale the container counts a track's presentation times in, which is what
+        /// sample.PTS is expressed in - not the same as the track object's timescale.
+        /// </summary>
         private static uint GetMediaTimescale(Container container, uint trackID)
         {
             foreach (var moov in container.Children.OfType<MovieBox>())
@@ -296,9 +296,6 @@ namespace SrtpServerSample
             }
         }
 
-        /// <summary>
-        /// Basic sends the password in a reversible form, so it stays off unless the config asks for it.
-        /// </summary>
     /// <summary>
     /// The users this server will authenticate, read from the Users section of appsettings.json.
     /// </summary>
@@ -343,6 +340,9 @@ namespace SrtpServerSample
         return !bool.TryParse(value, out bool keep) || keep;
     }
 
+        /// <summary>
+        /// Basic sends the password in a reversible form, so it stays off unless the config asks for it.
+        /// </summary>
         private static RtspAuthenticationScheme ReadAuthenticationScheme(string allowBasicAuthentication)
         {
             return bool.TryParse(allowBasicAuthentication, out bool allowBasic) && allowBasic

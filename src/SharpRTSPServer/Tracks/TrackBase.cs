@@ -37,9 +37,9 @@ namespace SharpRTSPServer
         /// SSRC for this track. Each track streamed by this server shall have a unique SSRC.
         /// </summary>
         /// <remarks>
-        /// Drawn at random from the full 32 bit range. Of a thousand tracks two draw the same about once in
-        /// nine thousand times, so a track whose drawn SSRC is taken already when it is added to the server is
-        /// given another; one set by hand is left as it is, and a clash of it refused.
+        /// Drawn at random from the full 32 bit range. With a thousand tracks, two draw the same value about once
+        /// in nine thousand times, so a track whose drawn SSRC is already taken when it is added to the server is
+        /// given another; an SSRC set by hand is left as it is, and a clash with it is refused.
         /// </remarks>
         public uint SSRC
         {
@@ -53,10 +53,10 @@ namespace SharpRTSPServer
 
         private uint _ssrc = RandomGenerator.NextUInt32();
 
-        /// <summary>Whether <see cref="SSRC"/> was set, not drawn - and so is not this track's to change.</summary>
+        /// <summary>Whether <see cref="SSRC"/> was set rather than drawn - and so must not be changed by the track.</summary>
         internal bool SsrcSet { get; private set; }
 
-        /// <summary>Draws <see cref="SSRC"/> again, of one drawn that is taken.</summary>
+        /// <summary>Draws a new <see cref="SSRC"/> when the drawn one is already taken.</summary>
         internal void DrawSsrcAgain() => _ssrc = RandomGenerator.NextUInt32();
 
         /// <summary>
@@ -157,20 +157,20 @@ namespace SharpRTSPServer
         public abstract void CreateRtpPackets(List<ReadOnlyMemory<byte>> samples, uint rtpTimestamp, RtpPackets packets);
 
         /// <summary>
-        /// Held while a frame is made into packets: a track's packetizer, and its writer, are of one frame at a time.
+        /// Held while a frame is packetized: a track's packetizer and its writer handle one frame at a time.
         /// </summary>
         private protected readonly object Packetizing = new object();
 
         private RtpPacketsWriter _writer;
 
-        /// <summary>The packetizers of the server this track was added to, <see cref="RTSPServer.Packetizers"/>; of none, SharpRTP's.</summary>
+        /// <summary>The packetizers of the server this track was added to, <see cref="RTSPServer.Packetizers"/>; when null, SharpRTP's are used.</summary>
         internal IDictionary<string, Func<RTPPayloadFormat, RTPPacketizerOptions, IRTPPacketizer>> Packetizers { get; set; }
 
         /// <summary>
-        /// A packetizer of the format, of the packetizers of the server this track was added to (<see cref="RTSPServer.Packetizers"/>);
-        /// of none, of SharpRTP's.
+        /// Creates a packetizer for the format from the packetizers of the server this track was added to
+        /// (<see cref="RTSPServer.Packetizers"/>), or from SharpRTP's when there are none.
         /// </summary>
-        /// <exception cref="NotSupportedException">Of a format of no packetizer.</exception>
+        /// <exception cref="NotSupportedException">The format has no packetizer.</exception>
         private protected IRTPPacketizer CreatePacketizer(RTPPayloadFormat format, RTPPacketizerOptions options = null)
         {
             Func<RTPPayloadFormat, RTPPacketizerOptions, IRTPPacketizer> create;
@@ -181,15 +181,15 @@ namespace SharpRTSPServer
                 ?? throw new NotSupportedException($"No packetizer of {format.Name}: see {nameof(RTSPServer)}.{nameof(RTSPServer.Packetizers)}");
         }
 
-        /// <summary>A packetizer of NAL units of the format: of H.264, H.265 and H.266, of <see cref="CreatePacketizer"/>.</summary>
-        /// <exception cref="NotSupportedException">Of a format of no packetizer, or of one not of NAL units.</exception>
+        /// <summary>Creates a NAL unit packetizer for the format (H.264, H.265 or H.266) through <see cref="CreatePacketizer"/>.</summary>
+        /// <exception cref="NotSupportedException">The format has no packetizer, or its packetizer does not take NAL units.</exception>
         private protected IRTPNalUnitPacketizer CreateNalUnitPacketizer(RTPPayloadFormat format) =>
             CreatePacketizer(format) as IRTPNalUnitPacketizer
                 ?? throw new NotSupportedException($"The packetizer of {format.Name} is not an {nameof(IRTPNalUnitPacketizer)}: its track hands it NAL units");
 
         /// <summary>
-        /// Where a SharpRTP packetizer writes the payloads of a frame: into these packets, of this track's payload type,
-        /// and of <see cref="PayloadMTU"/> bytes at most. Asked for, and used, holding <see cref="Packetizing"/>.
+        /// Where a SharpRTP packetizer writes a frame's payloads: into these packets, with this track's payload type and at
+        /// most <see cref="PayloadMTU"/> bytes each. Must be requested and used while holding <see cref="Packetizing"/>.
         /// </summary>
         private protected IRTPPayloadWriter WriterOf(RtpPackets packets)
         {
@@ -200,8 +200,8 @@ namespace SharpRTSPServer
             return writer;
         }
 
-        /// <summary>Of a frame a packetizer could not make into packets, why.</summary>
-        /// <exception cref="InvalidOperationException">It could not: the frame is malformed, or too large for its payload format.</exception>
+        /// <summary>Reports why, when a packetizer could not turn a frame into packets.</summary>
+        /// <exception cref="InvalidOperationException">The frame could not be packetized: it is malformed, or too large for its payload format.</exception>
         private protected void Packetized(bool sent)
         {
             if (!sent)
@@ -214,14 +214,15 @@ namespace SharpRTSPServer
         private readonly List<ReadOnlyMemory<byte>> _nalUnits = new List<ReadOnlyMemory<byte>>();
 
         /// <summary>
-        /// The NAL units of the samples, each a NAL unit - bare, or behind a start code. Of a sample of NAL units each behind
-        /// a four byte length, as an mp4 stores them - of a producer that hands its samples on as they are - the NAL units
-        /// without them; of none of those, the samples themselves. Asked for, and used, holding <see cref="Packetizing"/>.
+        /// The NAL units in the samples, each a NAL unit - bare, or after a start code. When a sample holds NAL units each
+        /// preceded by a four byte length, as an mp4 stores them (from a producer that passes its samples on unchanged), the
+        /// NAL units are returned without the lengths; if there are none of those, the samples themselves are returned.
+        /// Must be requested and used while holding <see cref="Packetizing"/>.
         /// </summary>
         /// <remarks>
-        /// A sample is taken as lengths and NAL units only where its lengths take it to its end exactly. A bare NAL unit
-        /// does not start with a zero byte and three more that happen to be its length: of H.264 that is a NAL unit type of
-        /// 0, unspecified; of H.265 and H.266, a temporal ID plus 1 of 0, not allowed.
+        /// A sample is treated as lengths and NAL units only if its lengths lead exactly to its end. A bare NAL unit
+        /// does not start with a zero byte followed by three bytes that happen to be its length: in H.264 that would be NAL
+        /// unit type 0, which is unspecified; in H.265 and H.266, a temporal ID plus 1 of 0, which is not allowed.
         /// </remarks>
         private protected List<ReadOnlyMemory<byte>> NalUnits(List<ReadOnlyMemory<byte>> samples)
         {
@@ -257,7 +258,7 @@ namespace SharpRTSPServer
         /// <summary>The four byte length an mp4 puts in front of each NAL unit.</summary>
         private const int LENGTH_PREFIX = 4;
 
-        // whether a sample is NAL units each behind its four byte length, of the lengths to its end exactly
+        // whether a sample is NAL units each preceded by a four byte length, with the lengths leading exactly to its end
         private static bool LengthPrefixed(ReadOnlySpan<byte> sample)
         {
             if (sample.Length <= LENGTH_PREFIX || sample[0] != 0)
@@ -266,7 +267,7 @@ namespace SharpRTSPServer
             while (at + LENGTH_PREFIX < sample.Length)
             {
                 if (sample[at] != 0)
-                    return false; // of 16 MB or more: not a length
+                    return false; // 16 MB or more: not a length
                 int length = (sample[at + 1] << 16) | (sample[at + 2] << 8) | sample[at + 3];
                 if (length == 0 || length > sample.Length - at - LENGTH_PREFIX)
                     return false;
@@ -276,8 +277,8 @@ namespace SharpRTSPServer
         }
 
         /// <summary>
-        /// The samples of one frame as one: the sample of a frame of one, or of more, copied one after another into
-        /// working memory of the frame's packets.
+        /// One frame's samples as a single block: the sample itself when there is only one, otherwise the samples copied
+        /// one after another into scratch memory rented from the frame's packets.
         /// </summary>
         private protected static ReadOnlyMemory<byte> Joined(List<ReadOnlyMemory<byte>> samples, RtpPackets packets)
         {

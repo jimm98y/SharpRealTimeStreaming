@@ -116,7 +116,7 @@ namespace SharpRTSPServer
         {
             lock (Packetizing)
             {
-                // of the temporal delimiters and tile lists, none sent; of each OBU, its size field taken out
+                // temporal delimiters and tile lists are not sent, and each OBU's size field is removed
                 var packetizer = _packetizer ??= CreatePacketizer(new RTPPayloadFormat(Codec, VideoClock));
                 ReadOnlySpan<byte> temporalUnit = TemporalUnit(samples, packets).Span;
                 packets.IsKeyFrame = packetizer.IsKeyFrame(temporalUnit);
@@ -127,10 +127,11 @@ namespace SharpRTSPServer
         private IRTPPacketizer _packetizer;
 
         /// <summary>
-        /// The OBUs of the samples, each an OBU, as a temporal unit of the low overhead bitstream format: each OBU of no
-        /// size field given one, so where one ends is known - of the last, none needed - in working memory of the packets.
+        /// The samples, each an OBU, joined into a temporal unit in the low overhead bitstream format, in scratch memory
+        /// rented from the packets: each OBU without a size field is given one, so it is known where each ends - the last
+        /// one would not need it.
         /// </summary>
-        /// <exception cref="ArgumentException">An OBU that says it has a size field, and is too short to hold one.</exception>
+        /// <exception cref="ArgumentException">An OBU declares a size field but is too short to hold one.</exception>
         private static ReadOnlyMemory<byte> TemporalUnit(List<ReadOnlyMemory<byte>> samples, RtpPackets packets)
         {
             int length = 0, count = 0, last = 0;
@@ -166,7 +167,7 @@ namespace SharpRTSPServer
                 obu.Slice(0, header).CopyTo(span.Slice(at));
                 span[at] |= OBU_HAS_SIZE_FIELD;
                 at += header;
-                // leb128: seven bits a byte, the least significant first, each but the last of its top bit set
+                // leb128: seven bits per byte, least significant first, with the top bit set on every byte but the last
                 uint size = (uint)(obu.Length - header);
                 for (; size >= 0x80; size >>= 7)
                     span[at++] = (byte)(size | 0x80);
@@ -179,10 +180,10 @@ namespace SharpRTSPServer
 
         private const int OBU_HAS_SIZE_FIELD = 0x02;
         private const int OBU_HAS_EXTENSION = 0x04;
-        // of a size of 32 bits, of seven bits a byte
+        // enough for a 32-bit size at seven bits per byte
         private const int MOST_SIZE_FIELD_BYTES = 5;
 
-        // an OBU's header: a byte, and one of its extension
+        // an OBU's header length: one byte, plus one for its extension
         private static int HeaderLength(ReadOnlySpan<byte> obu) => (obu[0] & OBU_HAS_EXTENSION) != 0 ? 2 : 1;
 
         public int ReadLeb128(Span<byte> source, int index, out int value)

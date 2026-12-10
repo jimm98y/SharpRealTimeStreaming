@@ -6,7 +6,7 @@ using static SharpRTP.Tests.PayloadFormatTests;
 
 namespace SharpRTP.Tests
 {
-    /// <summary>What is done the quicker way - of what is the same as before, or of whole bytes - comes out as the slower would.</summary>
+    /// <summary>Work done the quicker way - reusing what is unchanged from before, or handling whole bytes - comes out as the slower way's would.</summary>
     [TestClass]
     public class FastPathTests
     {
@@ -19,7 +19,7 @@ namespace SharpRTP.Tests
             return data;
         }
 
-        // a packet of a whole image of JPEG (RFC 2435): of a restart interval of a type of 64 or more, of tables of a Q of 128 or more
+        // a packet holding a whole JPEG image (RFC 2435): with a restart interval if the type is 64 or more, with tables if Q is 128 or more
         private static byte[] JpegPacket(int type, int q, int width, int height, byte[] tables, int seed)
         {
             var payload = new List<byte> { 0, 0, 0, 0, (byte)type, (byte)q, (byte)(width / 8), (byte)(height / 8) };
@@ -42,18 +42,18 @@ namespace SharpRTP.Tests
             var packets = new[]
             {
                 JpegPacket(1, 50, 64, 48, null, 1),
-                JpegPacket(1, 50, 64, 48, null, 2),   // all the same: of the headers before
+                JpegPacket(1, 50, 64, 48, null, 2),   // all the same: the previous headers are reused
                 JpegPacket(1, 60, 64, 48, null, 3),   // another Q
                 JpegPacket(1, 60, 32, 48, null, 4),   // another width
                 JpegPacket(1, 60, 32, 16, null, 5),   // another height
                 JpegPacket(0, 60, 32, 16, null, 6),   // another type
-                JpegPacket(65, 60, 32, 16, null, 7),  // of a restart interval
-                JpegPacket(1, 60, 32, 16, null, 8),   // of none again
+                JpegPacket(65, 60, 32, 16, null, 7),  // with a restart interval
+                JpegPacket(1, 60, 32, 16, null, 8),   // without one again
                 JpegPacket(1, 200, 32, 16, tablesA, 9),
                 JpegPacket(1, 200, 32, 16, tablesA, 10),
-                JpegPacket(1, 255, 32, 16, tablesB, 11), // tables of the packet, another of the same length
-                JpegPacket(1, 255, 32, 16, tablesC, 12), // of another length
-                JpegPacket(1, 60, 32, 16, null, 13),  // of a Q below 128 again, of the tables made of it before
+                JpegPacket(1, 255, 32, 16, tablesB, 11), // tables in the packet: different ones of the same length
+                JpegPacket(1, 255, 32, 16, tablesC, 12), // of a different length
+                JpegPacket(1, 60, 32, 16, null, 13),  // a Q below 128 again, whose tables were already made for it earlier
             };
             var format = new RTPPayloadFormat("JPEG", 90000);
             var reused = RTPPayloadFormats.CreateDepacketizer(format);
@@ -70,10 +70,10 @@ namespace SharpRTP.Tests
         }
 
         [TestMethod]
-        [DataRow("mode=AAC-hbr;sizeLength=13;indexLength=3;indexDeltaLength=3")]                          // of 2 bytes
-        [DataRow("mode=AAC-lbr;sizeLength=6;indexLength=2;indexDeltaLength=2")]                           // of 1
-        [DataRow("mode=AAC-hbr;sizeLength=13;indexLength=3;indexDeltaLength=3;randomAccessIndication=1")] // of 17 bits
-        [DataRow("mode=AAC-hbr;sizeLength=13;indexLength=3;indexDeltaLength=3;CTSDeltaLength=4")]         // of a CTS flag: of 17 bits
+        [DataRow("mode=AAC-hbr;sizeLength=13;indexLength=3;indexDeltaLength=3")]                          // 2-byte AU headers
+        [DataRow("mode=AAC-lbr;sizeLength=6;indexLength=2;indexDeltaLength=2")]                           // 1 byte
+        [DataRow("mode=AAC-hbr;sizeLength=13;indexLength=3;indexDeltaLength=3;randomAccessIndication=1")] // 17 bits
+        [DataRow("mode=AAC-hbr;sizeLength=13;indexLength=3;indexDeltaLength=3;CTSDeltaLength=4")]         // with a CTS flag: 17 bits
         public void AacHeadersOfWholeBytesAreReadAsOfTheirBits(string fmtp)
         {
             var format = new RTPPayloadFormat("mpeg4-generic", 48000, 2, "streamtype=5;profile-level-id=1;config=1190;" + fmtp);
@@ -100,7 +100,7 @@ namespace SharpRTP.Tests
             }
         }
 
-        // a writer of a payload's parts: of them, the payload the writer of one span is given
+        // a writer given each payload in parts: put together, they must equal the payload a single-span writer is given
         private sealed class PartsWriter : IRTPPayloadPartsWriter
         {
             internal readonly List<Packet> Packets = new List<Packet>();
@@ -139,7 +139,7 @@ namespace SharpRTP.Tests
             var frames = codec == "JPEG"
                 ? new List<byte[]> { System.IO.File.ReadAllBytes(System.IO.Path.Combine(AppContext.BaseDirectory, "test420.jpg")) }
                 : codec == "mpeg4-generic" ? new List<byte[]> { Data(3000, 1), Data(200, 2) } : Frames(codec, 3);
-            // of JPEG, room for its tables in the first packet
+            // for JPEG, leave room for its tables in the first packet
             foreach (int maxPayload in new[] { codec == "JPEG" ? 300 : 100, 1400 })
             {
                 var one = new Writer(maxPayload);
@@ -151,7 +151,7 @@ namespace SharpRTP.Tests
                     Assert.IsTrue(packetizer.Packetize(frames[i], (uint)(i * 3000), one));
                     Assert.IsTrue(other.Packetize(frames[i], (uint)(i * 3000), parts));
                 }
-                // of the packet IDs of VP8 and VP9, random of each packetizer: the rest alike
+                // VP8 and VP9 picture IDs start at random in each packetizer; everything else must match
                 Assert.AreEqual(one.Packets.Count, parts.Packets.Count, codec);
                 int id = codec == "VP8" ? 4 : codec == "VP9" ? 3 : 0;
                 for (int i = 0; i < one.Packets.Count; i++)
@@ -170,7 +170,7 @@ namespace SharpRTP.Tests
         [DataRow(null, 0xF0)]
         public void AmrPacketsAskForNoMode(string fmtp, int mask)
         {
-            // the CMR, of 4 bits first: 15, no mode request (RFC 4867 4.3.1, 4.4.1) - of octet-aligned, 4 reserved bits after it
+            // the 4-bit CMR comes first: 15 means no mode request (RFC 4867 4.3.1, 4.4.1); when octet-aligned, 4 reserved bits follow it
             var packetizer = RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat("AMR", 8000, 1, fmtp));
             var writer = new Writer(1400);
             byte[] frame = new byte[32];
@@ -184,7 +184,7 @@ namespace SharpRTP.Tests
         [TestMethod]
         public void Mpeg4VisualIsCutWhereAStartCodeBegins()
         {
-            // a start code late in what a packet could hold: the packet ends before it, the next begins at it (RFC 6416 5.1)
+            // a start code near the end of what a packet could hold: the packet ends before it and the next begins at it (RFC 6416 5.1)
             var packetizer = RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat("MP4V-ES", 90000));
             byte[] frame = Data(600, 1);
             new byte[] { 0, 0, 1, 0xB6 }.CopyTo(frame, 150);
@@ -193,7 +193,7 @@ namespace SharpRTP.Tests
             Assert.AreEqual(150, writer.Packets[0].Payload.Length);
             CollectionAssert.AreEqual(new byte[] { 0, 0, 1, 0xB6 }, writer.Packets[1].Payload.Take(4).ToArray());
             CollectionAssert.AreEqual(frame, writer.Packets.SelectMany(p => p.Payload).ToArray());
-            // of none in the packet's second half, as much as fits
+            // with no start code in the packet's second half, as much as fits
             byte[] plain = Data(600, 2);
             writer = new Writer(156);
             Assert.IsTrue(packetizer.Packetize(plain, 0, writer));

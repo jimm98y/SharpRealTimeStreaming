@@ -199,7 +199,7 @@ namespace SharpRTSPServer.Tests
             StringAssert.Contains(sdp, "a=rtpmap:96 H264/90000");
             StringAssert.Contains(sdp, "profile-level-id=4D002A"); // 77, 0, 42 in hex
             StringAssert.Contains(sdp, $"sprop-parameter-sets={Convert.ToBase64String(Sps)},{Convert.ToBase64String(Pps)}");
-            // of the STAP-A and FU-A packets it sends: the non-interleaved mode (RFC 6184 6.3)
+            // the non-interleaved mode (RFC 6184 6.3), because it sends STAP-A and FU-A packets
             StringAssert.Contains(sdp, "packetization-mode=1");
         }
     }

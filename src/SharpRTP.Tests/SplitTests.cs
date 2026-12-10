@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace SharpRTP.Tests
 {
-    /// <summary>A depacketized frame split into its units - NAL units of Annex B, OBUs of AV1 - as RTSPClient hands them out.</summary>
+    /// <summary>A depacketized frame split into its units - Annex B NAL units, AV1 OBUs - as RTSPClient hands them out.</summary>
     [TestClass]
     public class SplitTests
     {
@@ -66,7 +66,7 @@ namespace SharpRTP.Tests
         [TestMethod]
         public void TheNalUnitsOfTheDepacketizerComeBackAsTheyWereSent()
         {
-            // of SharpRTP's own: the H.265 a packetizer sends, put back together and split again
+            // using SharpRTP's own packetizer: the H.265 it sends, reassembled and split again
             byte[][] nalUnits =
             {
                 new byte[] { 0x40, 0x01, 1, 2, 3 },
@@ -89,7 +89,7 @@ namespace SharpRTP.Tests
                 CollectionAssert.AreEqual(new byte[] { 0, 0, 0, 1 }.Concat(nalUnits[i]).ToArray(), units[i], $"NAL unit {i}");
         }
 
-        // OBUs of a size field: the temporal delimiter, a sequence header of 3 bytes, a frame of 2 of an extension byte
+        // OBUs with a size field: the temporal delimiter, a 3-byte sequence header, and a 2-byte frame with an extension byte
         private static readonly byte[] TemporalUnit = { 0x12, 0x00, 0x0A, 0x03, 1, 2, 3, 0x36, 0x08, 0x02, 4, 5 };
 
         [TestMethod]

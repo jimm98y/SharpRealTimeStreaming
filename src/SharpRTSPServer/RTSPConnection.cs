@@ -31,7 +31,7 @@ namespace SharpRTSPServer
     public class RTSPConnection
     {
         /// <summary>
-        /// RTSP conneciton listener.
+        /// RTSP connection listener.
         /// </summary>
         public RtspListener Listener { get; set; }
 
@@ -88,8 +88,8 @@ namespace SharpRTSPServer
         /// </remarks>
         internal List<byte[]> RentedForSend { get; } = new List<byte[]>();
 
-        // a frame's packets of TCP, ready to be written in one, of the send lock: of a write of each, half of what a server
-        //  of 1000 clients did
+        // A frame's packets for TCP, ready to be written in a single call; guarded by the send lock. One write per packet
+        //  was half of what a server with 1000 clients spent its time on
         internal List<Memory<byte>> ReadyForSend { get; } = new List<Memory<byte>>();
 
         /// <summary>

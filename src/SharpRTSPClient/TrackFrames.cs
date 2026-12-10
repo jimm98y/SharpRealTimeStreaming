@@ -28,29 +28,29 @@ namespace SharpRTSPClient
     /// <summary>The units a codec's frames are handed out in.</summary>
     internal enum FrameUnits
     {
-        /// <summary>The frame whole.</summary>
+        /// <summary>The whole frame.</summary>
         Whole,
 
-        /// <summary>Of H.264, H.265 and H.266: each NAL unit apart, behind its start code of 4 bytes.</summary>
+        /// <summary>For H.264, H.265 and H.266: each NAL unit separately, after its 4-byte start code.</summary>
         NalUnits,
 
-        /// <summary>Of AV1: each OBU apart, of its size field; the temporal delimiter left out.</summary>
+        /// <summary>For AV1: each OBU separately, with its size field; the temporal delimiter is left out.</summary>
         Obus,
 
         /// <summary>
-        /// Of AAL2-G726: the frame whole, its codewords packed again as G726-* packs them (RFC 3551 4.5.4) - from each
-        /// octet's least significant bit - where AAL2 packs them from its most (ITU-T I.366.2).
+        /// For AAL2-G726: the whole frame, with its codewords repacked the way G726-* packs them (RFC 3551 4.5.4) - starting
+        /// from each octet's least significant bit - whereas AAL2 packs them from the most significant bit (ITU-T I.366.2).
         /// </summary>
         Aal2G726,
     }
 
     /// <summary>
-    /// The frames of a track's depacketizer, reported as they come - of video, NAL units and OBUs apart, as the payload
-    /// processors this replaced handed them out, so that whatever reads them reads them as it did.
+    /// Reports the frames from a track's depacketizer as they arrive - for video, split into NAL units or OBUs, as the
+    /// payload processors this replaced delivered them, so that existing consumers read them as before.
     /// </summary>
     /// <remarks>
-    /// A frame's bytes are the depacketizer's own again once its <see cref="Frame"/> returns: reported before, and
-    /// valid only while <see cref="RTSPClient.ReceivedData"/> runs - as they always were.
+    /// A frame's bytes belong to the depacketizer again once <see cref="Frame"/> returns: they are reported before that,
+    /// and are valid only while <see cref="RTSPClient.ReceivedData"/> runs - as they always were.
     /// </remarks>
     internal sealed class TrackFrames : IRTPFrameSink
     {
@@ -62,9 +62,9 @@ namespace SharpRTSPClient
         private byte[] _repacked = Array.Empty<byte>();
 
         /// <param name="client">The client whose events report the frames.</param>
-        /// <param name="track">The track the frames are of.</param>
+        /// <param name="track">The track the frames belong to.</param>
         /// <param name="shape">The units a frame is handed out in.</param>
-        /// <param name="bitsPerCodeword">Of <see cref="FrameUnits.Aal2G726"/>, the bits of a codeword: 2, 3, 4 or 5.</param>
+        /// <param name="bitsPerCodeword">For <see cref="FrameUnits.Aal2G726"/>, the number of bits per codeword: 2, 3, 4 or 5.</param>
         internal TrackFrames(RTSPClient client, ClientTrack track, FrameUnits shape, int bitsPerCodeword = 0)
         {
             _client = client;
@@ -74,8 +74,8 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
-        /// When the frames were taken, of the ONVIF replay extension (ONVIF Streaming 6.3) of the last packet that had it;
-        /// of none, <see cref="DateTime.MinValue"/>.
+        /// When the frames were captured, taken from the ONVIF replay extension (ONVIF Streaming 6.3) of the last packet that
+        /// carried it; <see cref="DateTime.MinValue"/> if none has.
         /// </summary>
         internal DateTime Clock = DateTime.MinValue;
 
@@ -98,8 +98,8 @@ namespace SharpRTSPClient
 
         public void Lost() => _client.FrameLost(_track);
 
-        // the codewords of AAL2-G726, each read from the most significant bit on, written from the least significant bit
-        //  on as RFC 3551 packs them; of the frame's bits, those of no whole codeword dropped
+        // reads each AAL2-G726 codeword starting from the most significant bit and writes it starting from the least
+        //  significant bit, as RFC 3551 packs them; trailing bits that do not make a whole codeword are dropped
         private ReadOnlyMemory<byte> Rfc3551Packed(ReadOnlySpan<byte> frame)
         {
             int bits = _bitsPerCodeword;

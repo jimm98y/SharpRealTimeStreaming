@@ -22,7 +22,7 @@
 namespace SharpRTCP
 {
     /// <summary>
-    /// One report block of a receiver or sender report (RFC 3550 6.4.1): what a receiver has received of one source.
+    /// One report block of a receiver or sender report (RFC 3550 6.4.1): what a receiver has received from one source.
     /// </summary>
     public struct ReportBlock
     {
@@ -30,15 +30,16 @@ namespace SharpRTCP
         public bool HasData { get; set; }
 
         /// <summary>
-        /// The source the block is about: of a block read, as it says; of one taken of <see cref="ReceptionStatistics"/>,
-        /// none, which is set before it is written - the statistics are kept before the source is known.
+        /// The source the block is about. For a block that was read, the value it carried; for one taken from
+        /// <see cref="ReceptionStatistics"/>, none, and it must be set before the block is written - the statistics are kept
+        /// before the source is known.
         /// </summary>
         public uint SSRC { get; set; }
 
         /// <summary>What share of the packets expected since the last report did not arrive, out of 256.</summary>
         public byte FractionLost { get; set; }
 
-        /// <summary>How many have not arrived since the stream began. Negative where duplicates arrived.</summary>
+        /// <summary>How many packets have not arrived since the stream began. Negative if duplicates arrived.</summary>
         public int CumulativeLost { get; set; }
 
         /// <summary>How far through the sequence this receiver has got, counting wraps.</summary>
@@ -47,7 +48,7 @@ namespace SharpRTCP
         /// <summary>How unevenly packets are arriving, in this track's own clock.</summary>
         public uint Jitter { get; set; }
 
-        /// <summary>The middle of the timestamp of the last sender report, so the sender knows which.</summary>
+        /// <summary>The middle 32 bits of the last sender report's timestamp, so the sender knows which report is answered.</summary>
         public uint LastSenderReport { get; set; }
 
         /// <summary>How long that report sat here before this answer went out, in units of 1/65536 s.</summary>

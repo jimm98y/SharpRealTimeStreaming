@@ -44,7 +44,7 @@ namespace SharpRTSPServer
     /// </remarks>
     internal sealed class QueuedFrame
     {
-        /// <summary>The producer's own, given up once the frame has been offered to every connection.</summary>
+        /// <summary>The references held; starts with the producer's own, released once the frame has been offered to every connection.</summary>
         private int _references = 1;
 
         public int StreamType { get; set; }
@@ -84,26 +84,28 @@ namespace SharpRTSPServer
         /// Frames that have been finished with, waiting to be used again.
         /// </summary>
         /// <remarks>
+        /// <para>
         /// One frame object and the two lists inside it, per frame of every stream, is a steady drip
         /// of garbage for something that lives a few milliseconds. The buffers were already pooled;
         /// this is what was holding them.
+        /// </para>
         /// <para>
         /// Bounded, because a burst must not leave a pool the size of the burst behind it for ever.
         /// Past the bound a frame is simply made and dropped, as they all were before.
         /// </para>
-        /// </remarks>
-        /// <remarks>
+        /// <para>
         /// A plain stack under a lock, not a concurrent bag. A bag keeps a list per thread and is at
         /// its best when the same thread puts things in and takes them out; here one thread always
         /// puts and another always takes, so every take was a steal from another thread's list -
         /// which locks anyway, and allocates on the way.
+        /// </para>
         /// </remarks>
         private static readonly Stack<QueuedFrame> Spare = new Stack<QueuedFrame>();
 
         private static readonly object SpareLock = new object();
 
-        // as RtpPackets': of 1000 streams fed at once, of 64 the rest made and dropped of each wake-up; of clients behind, of
-        //  1024 too
+        // Same as RtpPackets: with 1000 streams fed at once, a limit of 64 meant the rest were allocated and dropped on every
+        //  wake-up; with clients falling behind, 1024 was too few as well
         private const int MOST_SPARE = 4096;
 
         /// <summary>
@@ -213,8 +215,8 @@ namespace SharpRTSPServer
         /// added at the back and written from the front, so each track's own order is untouched.
         /// </remarks>
         private readonly LinkedList<QueuedFrame> _frames = new LinkedList<QueuedFrame>();
-        // the nodes of _frames sent or dropped, of the next frames queued: of a node made of each, an object of each frame
-        //  of each client. As many as the queue was deep at most; of _gate
+        // Nodes of _frames that were sent or dropped, reused for the next frames queued: allocating a node for each would
+        //  cost an object per frame per client. Holds at most as many as the queue was ever deep; guarded by _gate
         private readonly LinkedList<QueuedFrame> _spareNodes = new LinkedList<QueuedFrame>();
         private readonly object _gate = new object();
         private readonly ILogger _logger;
@@ -223,7 +225,7 @@ namespace SharpRTSPServer
         private readonly Action<QueuedFrame> _write;
 
         /// <summary>
-        /// Told when this connection has nothing to show and a keyframe would end the wait.
+        /// Called when this connection has nothing to show and a keyframe would end the wait.
         /// </summary>
         internal Action NeedsKeyFrame { get; set; }
 
@@ -246,20 +248,20 @@ namespace SharpRTSPServer
         internal Func<bool> IsReady { get; set; }
 
         /// <summary>
-        /// Whether the client's socket takes more now; of false, its turn given back and asked again in
-        /// <see cref="RETRY_MS"/> - a writer is not held in a send until the client reads, as of 64 writers
-        /// blocked so of clients not reading, no client was written to and every stream dropped its frames.
+        /// Whether the client's socket can take more data now. If not, the queue gives up its turn and asks again after
+        /// <see cref="RETRY_MS"/>, so a writer is never held in a send until the client reads: when all 64 writers were
+        /// blocked on clients that were not reading, no client was written to and every stream dropped its frames.
         /// </summary>
         /// <remarks>
-        /// Asked again of a wait twice the last, up to <see cref="MOST_RETRY_MS"/>, until it takes more: of 5 ms each time,
-        /// of 1000 clients reading slowly - of a client of the same machine, short of processor - 200,000 timers and polls a
-        /// second took the processor the clients were short of, and they read slower still.
+        /// Each retry waits twice as long as the last, up to <see cref="MOST_RETRY_MS"/>, until the socket takes more. With
+        /// a fixed 5 ms, 1000 slow-reading clients (on the same machine, short of CPU) caused 200,000 timers and polls a
+        /// second, which took the CPU the clients needed, so they read slower still.
         /// </remarks>
         internal Func<bool> CanWrite { get; set; }
 
         private const int RETRY_MS = 5, MOST_RETRY_MS = 80;
         private Timer _retry;
-        // the wait of the next ask of a socket that took no more; of the writer holding the queue's turn alone
+        // how long to wait before asking again a socket that took no more; used only by the writer holding the queue's turn
         private int _retryMs = RETRY_MS;
 
         /// <summary>
@@ -804,7 +806,7 @@ namespace SharpRTSPServer
             _spareNodes.AddLast(victim);
         }
 
-        // a frame at the back, of a spare node if there is one; of _gate
+        // adds a frame at the back, reusing a spare node if there is one; called with _gate held
         private void Append(QueuedFrame frame)
         {
             LinkedListNode<QueuedFrame> node = _spareNodes.Last;
@@ -818,7 +820,7 @@ namespace SharpRTSPServer
             _frames.AddLast(node);
         }
 
-        // the frame at the front, its node kept spare; of _gate
+        // removes the frame at the front and keeps its node for reuse; called with _gate held
         private QueuedFrame TakeFirst()
         {
             LinkedListNode<QueuedFrame> node = _frames.First;
@@ -875,8 +877,8 @@ namespace SharpRTSPServer
             {
                 QueuedFrame frame;
 
-                // of each frame, as a frame of a socket with room is taken whole: still its turn, so no other writer - the
-                //  timer of its own, made once
+                // Checked before each frame, since a frame is written whole only to a socket with room. The queue still holds
+                //  its turn, so no other writer is involved; the retry timer is its own, created once
                 if (CanWrite != null && !_stopping)
                 {
                     if (!CanWrite())

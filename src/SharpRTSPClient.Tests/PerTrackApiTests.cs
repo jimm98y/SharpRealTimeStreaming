@@ -191,7 +191,7 @@ namespace SharpRTSPClient.Tests
         [TestMethod]
         public void TheRawRtpEventIsRaisedForEveryTrackAndSaysWhich()
         {
-            // the arguments are the receiving thread's own, filled again for the next packet: what is checked is copied
+            // the event arguments belong to the receiving thread and are refilled for the next packet, so what is checked is copied
             var seen = new List<(int TrackIndex, TrackKind Kind, string Codec, bool HasData)>();
 
             using var client = Describe(ThreeTracks, out var server);

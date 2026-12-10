@@ -26,13 +26,13 @@ using SharpRTP;
 
 namespace SharpRTSPServer
 {
-    /// <summary>How several AAC frames of one RTP packet are laid out.</summary>
+    /// <summary>How several AAC frames in one RTP packet are laid out.</summary>
     public enum AACFramesLayout
     {
         /// <summary>RFC 3640 3.2.1: one AU-headers-length, the AU header of each frame, then the frames.</summary>
         HeadersFirst,
 
-        /// <summary>Before each frame, an AU-headers-length and its AU header: not of RFC 3640, read by SharpRTSP.</summary>
+        /// <summary>An AU-headers-length and an AU header before each frame: not part of RFC 3640, but read by SharpRTSP.</summary>
         HeaderBeforeEach,
     }
 
@@ -147,12 +147,18 @@ namespace SharpRTSPServer
             return sdp;
         }
 
+        /// <summary>
+        /// The number of frames in each RTP packet (RFC 3640 3.2.1), 1 by default. When it is more, the frames fed in are held
+        /// until there are that many, then sent as one packet with the first frame's timestamp: fewer packets for each client,
+        /// but the earlier frames are delayed by the ones waited for - with two frames of 1024 samples at 44.1 kHz, by 23 ms.
+        /// Over UDP, a packet's frames must fit within its MTU.
+        /// </summary>
         public int FramesPerPacket { get; set; } = 1;
 
-        /// <summary>How the frames of a packet of <see cref="FramesPerPacket"/> of more than 1 are laid out.</summary>
+        /// <summary>How the frames in a packet are laid out when <see cref="FramesPerPacket"/> is more than 1.</summary>
         public AACFramesLayout FramesLayout { get; set; } = AACFramesLayout.HeadersFirst;
 
-        // the frames held of FramesPerPacket of more than 1: copied, as the feeder's buffers are its own
+        // the frames held while FramesPerPacket is more than 1: copied, because the feeder's buffers belong to the feeder
         private byte[] _held = Array.Empty<byte>();
         private int _heldBytes;
         private uint _heldTimestamp;
@@ -198,11 +204,6 @@ namespace SharpRTSPServer
         /// <param name="samples">An array of AAC fragments. By default single fragment is expected.</param>
         /// <param name="rtpTimestamp">RTP timestamp in the timescale of the track.</param>
         /// <param name="packets">Where to build them, and what holds them afterwards.</param>
-        /// <summary>
-        /// The frames of each RTP packet (RFC 3640 3.2.1), 1 by default. Of more, the frames fed are held until as many, and
-        /// sent as one packet of the first's timestamp: fewer packets of each client, the earlier frames later by the ones
-        /// waited for - of two frames of 1024 samples of 44.1 kHz, 23 ms. Over UDP, the frames of a packet are to fit its MTU.
-        /// </summary>
         public override void CreateRtpPackets(List<ReadOnlyMemory<byte>> samples, uint rtpTimestamp, RtpPackets packets)
         {
             for (int i = 0; i < samples.Count; i++)
@@ -213,15 +214,15 @@ namespace SharpRTSPServer
                 var writer = WriterOf(packets);
                 if (FramesPerPacket <= 1)
                 {
-                    // each frame a packet of its own: of its AU header, or in fragments where it does not fit
+                    // each frame in a packet of its own, with its AU header, or in fragments when it does not fit
                     var packetizer = _packetizer ??= CreatePacketizer(Format());
                     for (int i = 0; i < samples.Count; i++)
                         Packetized(packetizer.Packetize(samples[i].Span, rtpTimestamp, writer));
                     return;
                 }
 
-                // the frames held, a packet of them all: of a packetizer of as many frames a packet, each a frame's 1024
-                //  samples on of the one before's
+                // all the held frames in one packet, from a packetizer set to that many frames per packet; each frame's
+                //  timestamp is 1024 samples after the previous one's
                 bool each = FramesLayout == AACFramesLayout.HeaderBeforeEach;
                 if (_together == null || _togetherCount != samples.Count || _togetherEach != each)
                 {
@@ -232,7 +233,7 @@ namespace SharpRTSPServer
                 for (int i = 0; i < samples.Count; i++)
                     sent &= _together.Packetize(samples[i].Span, rtpTimestamp + (uint)(i * SAMPLES_PER_FRAME), writer);
                 if (!sent)
-                    _together = null; // of frames it may still hold
+                    _together = null; // discard any frames it may still hold
                 Packetized(sent);
             }
         }
@@ -242,7 +243,7 @@ namespace SharpRTSPServer
         private int _togetherCount;
         private bool _togetherEach;
 
-        // of the AU headers of the SDP: of 13 bits of size, 3 of index
+        // AU headers as the SDP declares them: 13 bits of size, 3 of index
         private RTPPayloadFormat Format() => new RTPPayloadFormat("mpeg4-generic", SamplingRate, Channels,
             "streamType=5;mode=AAC-hbr;sizeLength=13;indexLength=3;indexDeltaLength=3");
 

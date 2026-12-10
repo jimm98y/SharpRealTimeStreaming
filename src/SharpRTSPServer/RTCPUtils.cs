@@ -44,7 +44,7 @@ namespace SharpRTSPServer
         {
             RTCPUtilities.WriteHeader(rtcp, count, packetType, length, ssrc, hasPadding);
 
-            // RTCPUtilities writes the only version there is; this was asked for another
+            // RTCPUtilities writes the only version there is; the caller asked for a different one
             if (version != RTCPUtilities.Version)
             {
                 rtcp[0] = (byte)((version << 6) + (rtcp[0] & 0x3F));

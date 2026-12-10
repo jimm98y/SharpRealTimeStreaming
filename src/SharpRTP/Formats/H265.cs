@@ -24,7 +24,7 @@ using System;
 namespace SharpRTP
 {
     /// <summary>
-    /// The access units of a track of H.265 (RFC 7798) sent: single NAL units, AP and FU, of no DONL. Of
+    /// Sends the access units of an H.265 track (RFC 7798): single NAL units, AP and FU, without DONL. Built on
     /// <see cref="NalUnitPacketizer"/>.
     /// </summary>
     internal sealed class H265Packetizer : NalUnitPacketizer
@@ -37,7 +37,7 @@ namespace SharpRTP
 
         private protected override bool IsSliceOfOneType(ReadOnlySpan<byte> nal) => H265.IsSlice(nal);
 
-        // F of any, the lowest layer and temporal id of them all (RFC 7798 4.4.2): F at bit 16, the layer at 8, the temporal id at 0
+        // F set if any NAL unit has it, the lowest layer and temporal id among them (RFC 7798 4.4.2): F at bit 16, the layer at 8, the temporal id at 0
         private protected override int AggregateSeed => (63 << 8) | 7;
 
         private protected override int AggregateOf(int fields, ReadOnlySpan<byte> nal)
@@ -54,7 +54,7 @@ namespace SharpRTP
             packet[1] = (byte)(((layer & 0x1F) << 3) | (fields & 7));
         }
 
-        // F, the layer and temporal id of the NAL unit, of type FU (RFC 7798 4.4.3)
+        // F, the layer and temporal id from the NAL unit, with type FU (RFC 7798 4.4.3)
         private protected override void WriteFragmentHeader(Span<byte> packet, ReadOnlySpan<byte> nal)
         {
             packet[0] = (byte)((nal[0] & 0x81) | (H265.Fu << 1));
@@ -63,12 +63,12 @@ namespace SharpRTP
     }
 
     /// <summary>
-    /// The access units of the packets of a track of H.265 (RFC 7798): single NAL units, AP and FU, of DONL or of none. Of
-    /// <see cref="NalUnitDepacketizer"/>; of PACI, not taken.
+    /// Reassembles the access units from the packets of an H.265 track (RFC 7798): single NAL units, AP and FU, with or
+    /// without DONL. Built on <see cref="NalUnitDepacketizer"/>; PACI is refused.
     /// </summary>
     internal sealed class H265Depacketizer : NalUnitDepacketizer
     {
-        /// <param name="donl">The payloads of decoding order numbers (RFC 7798 4.4): of a format of sprop-max-don-diff or sprop-depack-buf-nalus above 0, <see cref="NalUnitDepacketizer.HasDonl"/>. Taken as in decoding order, as they come.</param>
+        /// <param name="donl">Whether the payloads carry decoding order numbers (RFC 7798 4.4): true for a format with sprop-max-don-diff or sprop-depack-buf-nalus above 0, as <see cref="NalUnitDepacketizer.HasDonl"/> tells. The payloads are assumed to arrive in decoding order.</param>
         public H265Depacketizer(bool donl = false) : base(H265.HeaderLength, H265.Ap, H265.Fu, donl) { }
 
         private protected override int Type(ReadOnlySpan<byte> payload) => H265.Type(payload);
@@ -83,7 +83,7 @@ namespace SharpRTP
         }
     }
 
-    /// <summary>The NAL unit header of H.265 (H.265 7.3.1.2): F, the type of 6 bits, the layer id and temporal id, of two bytes.</summary>
+    /// <summary>The H.265 NAL unit header (H.265 7.3.1.2): two bytes of F, a 6-bit type, the layer id and the temporal id.</summary>
     internal static class H265
     {
         internal const int HeaderLength = 2;
@@ -94,7 +94,7 @@ namespace SharpRTP
         /// <summary>The payload type of a fragment.</summary>
         internal const int Fu = 49;
 
-        /// <summary>The type of a NAL unit, or of a payload, of its header.</summary>
+        /// <summary>The type of a NAL unit, or of a payload, from its header.</summary>
         internal static int Type(ReadOnlySpan<byte> nal) => (nal[0] >> 1) & 0x3F;
 
         /// <summary>Whether a NAL unit is an IRAP (16 to 23) or a VPS, SPS or PPS (32 to 34).</summary>
@@ -106,7 +106,7 @@ namespace SharpRTP
             return (type >= 16 && type <= 23) || (type >= 32 && type <= 34);
         }
 
-        /// <summary>Whether a NAL unit is of a coded slice (H.265 7.4.2.2): 0 to 31.</summary>
+        /// <summary>Whether a NAL unit is a coded slice (H.265 7.4.2.2): types 0 to 31.</summary>
         internal static bool IsSlice(ReadOnlySpan<byte> nal) => nal.Length >= HeaderLength && Type(nal) <= 31;
     }
 }

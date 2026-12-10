@@ -6,7 +6,7 @@ using static SharpRTP.Tests.PayloadFormatTests;
 
 namespace SharpRTP.Tests
 {
-    /// <summary>The NAL units of an access unit given apart, as SharpRTSPServer's tracks take them.</summary>
+    /// <summary>An access unit's NAL units passed separately, as SharpRTSPServer's tracks accept them.</summary>
     [TestClass]
     public class NalUnitPacketizerTests
     {
@@ -23,7 +23,7 @@ namespace SharpRTP.Tests
             return data;
         }
 
-        // a NAL unit of its type, of no start code
+        // a NAL unit of the given type, without a start code
         private static byte[] Nal(string codec, int type, int length, int seed)
         {
             byte[] header = codec switch
@@ -35,7 +35,7 @@ namespace SharpRTP.Tests
             return header.Concat(Data(length, seed)).ToArray();
         }
 
-        // of each codec: parameter sets, a key frame's slice of fragments, small slices together and apart
+        // for each codec: parameter sets, a key frame slice sent in fragments, and small slices sent together and apart
         private static List<byte[]> AccessUnit(string codec)
         {
             var (vps, sps, pps, key, slice) = codec switch
@@ -83,7 +83,7 @@ namespace SharpRTP.Tests
         public void NalUnitsApartAreSentAsOfAnnexB(string codec)
         {
             var nals = AccessUnit(codec);
-            // of start codes of 4 bytes and of 3
+            // with start codes of 4 bytes and of 3
             var annexB = nals.SelectMany((n, i) => (i % 2 == 0 ? Start4 : Start3).Concat(n)).ToArray();
             var expected = Send(codec, (p, w) => p.Packetize(annexB, 9000, w));
             Assert.IsTrue(expected.Count > 4);
@@ -92,11 +92,11 @@ namespace SharpRTP.Tests
             var bare = Send(codec, (p, w) => p.Packetize(nals.Select(n => (ReadOnlyMemory<byte>)n).ToList(), 9000, w));
             AreSame(expected, bare);
 
-            // of their start codes still on them: passed over
+            // with their start codes still on them: the start codes are skipped
             var started = Send(codec, (p, w) => p.Packetize(nals.Select((n, i) => (ReadOnlyMemory<byte>)(i % 2 == 0 ? Start3 : Start4).Concat(n).ToArray()).ToList(), 9000, w));
             AreSame(expected, started);
 
-            // of slices of a larger buffer
+            // as slices of a larger buffer
             var buffer = new byte[annexB.Length + 10];
             annexB.CopyTo(buffer, 5);
             var slices = new List<ReadOnlyMemory<byte>>();
@@ -109,7 +109,7 @@ namespace SharpRTP.Tests
             }
             AreSame(expected, Send(codec, (p, w) => p.Packetize(slices, 9000, w)));
 
-            // received as the access unit, of start codes of 4 bytes
+            // received as the whole access unit, with 4-byte start codes
             var sink = new Sink();
             var depacketizer = RTPPayloadFormats.CreateDepacketizer(Format(codec));
             foreach (var packet in bare)
@@ -133,7 +133,7 @@ namespace SharpRTP.Tests
             Assert.IsFalse(packetizer.IsKeyFrame(new List<ReadOnlyMemory<byte>>()));
         }
 
-        // the search of the start codes, of vectors, finds what one of each byte does
+        // the vectorized start code search finds the same start codes as a byte-by-byte search
         [TestMethod]
         public void StartCodesAreFoundAsOfEachByte()
         {

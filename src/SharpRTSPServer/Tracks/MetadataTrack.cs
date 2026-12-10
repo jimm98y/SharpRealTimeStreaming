@@ -138,7 +138,7 @@ namespace SharpRTSPServer
         {
             lock (Packetizing)
             {
-                // of whatever media type it is named, a document cut into packets, the last marked
+                // whatever media type the track is announced as, a document is cut into packets with the last one marked
                 var packetizer = _packetizer ??= CreatePacketizer(new RTPPayloadFormat("vnd.onvif.metadata", ClockRate));
                 Packetized(packetizer.Packetize(Joined(samples, packets).Span, rtpTimestamp, WriterOf(packets)));
             }

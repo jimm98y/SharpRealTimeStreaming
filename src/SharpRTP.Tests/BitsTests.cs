@@ -3,7 +3,7 @@ using SharpRTP;
 
 namespace SharpRTP.Tests
 {
-    /// <summary>The bits read and written of whole runs of a byte: as of one bit at a time.</summary>
+    /// <summary>Bits read and written a byte or more at a time come out the same as when handled one bit at a time.</summary>
     [TestClass]
     public class BitsTests
     {
@@ -17,7 +17,7 @@ namespace SharpRTP.Tests
                 random.NextBytes(data);
                 var reader = new BitReader(data);
                 int bit = 0;
-                // past the end too: zeros, and not Ok
+                // read past the end too: that gives zeros, and Ok becomes false
                 while (bit < data.Length * 8 + 20)
                 {
                     int count = random.Next(0, 32);
@@ -39,7 +39,7 @@ namespace SharpRTP.Tests
             {
                 var expected = new byte[40];
                 var actual = new byte[40];
-                // of bytes not cleared before: each cleared as it is begun
+                // the bytes are not cleared beforehand: the writer clears each one as it starts writing to it
                 random.NextBytes(actual);
                 actual.CopyTo(expected, 0);
                 var writer = new BitWriter(actual);

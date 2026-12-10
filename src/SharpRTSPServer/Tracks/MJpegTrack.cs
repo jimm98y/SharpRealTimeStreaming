@@ -98,7 +98,7 @@ namespace SharpRTSPServer
                 var packetizer = _packetizer ??= CreatePacketizer(new RTPPayloadFormat(Codec, 90000));
                 if (!packetizer.Packetize(jpegImage, rtpTimestamp, WriterOf(packets)))
                 {
-                    // of an image RFC 2435 cannot carry, why, where its markers say
+                    // for an image RFC 2435 cannot carry, report why, as far as its markers can tell
                     ParseJpeg(jpegImage, out _, out _, out _);
                     Packetized(false);
                 }
@@ -289,8 +289,8 @@ namespace SharpRTSPServer
                 // quantization tables
                 if (marker == 0xdb)
                 {
-                    // one table or more, each of its precision and id - 0 of 64 values of 8 bits, 1 of 16 bits - then its
-                    //  values: of them, the values
+                    // one or more tables, each a byte of precision and id - precision 0 for 64 values of 8 bits, 1 for 16
+                    //  bits - followed by its values; only the values are kept
                     var tables = br.Slice(0, payloadLength);
                     while (!tables.IsEmpty)
                     {

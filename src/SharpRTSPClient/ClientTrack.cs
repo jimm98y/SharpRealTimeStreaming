@@ -64,9 +64,9 @@ namespace SharpRTSPClient
     internal sealed class ClientTrack
     {
         /// <summary>
-        /// The track's own, filled again for each packet: of its RTP, of one receiving loop, and of its RTCP, of another; each
-        /// not at once with itself. Not of each thread: the loops go from one thread of the pool to another, and each new one
-        /// would make them again.
+        /// Owned by the track and refilled for each packet: the RTP ones by one receiving loop, the RTCP ones by another, and
+        /// neither loop runs concurrently with itself. They are not per thread, because the loops move between thread pool
+        /// threads and each new thread would allocate them again.
         /// </summary>
         public RtpReuse RtpReuse { get; } = new RtpReuse();
 
@@ -99,12 +99,12 @@ namespace SharpRTSPClient
         public string Codec { get; set; } = "";
 
         /// <summary>
-        /// Puts the packets of this track back into frames, of SharpRTP. Null where nothing here can read it, in
-        /// which case the raw packets are still reported and the frames are not.
+        /// The SharpRTP depacketizer that reassembles this track's packets into frames. Null when no depacketizer
+        /// can read the codec, in which case the raw packets are still reported and the frames are not.
         /// </summary>
         public IRTPDepacketizer Depacketizer { get; set; }
 
-        /// <summary>Where the depacketizer's frames go, to be reported: of a <see cref="Depacketizer"/>, never null.</summary>
+        /// <summary>Receives the depacketizer's frames to report them; never null when there is a <see cref="Depacketizer"/>.</summary>
         public TrackFrames Frames { get; set; }
 
         /// <summary>
@@ -145,7 +145,7 @@ namespace SharpRTSPClient
         public EventHandler<RtspDataEventArgs> OnControl { get; set; }
     }
 
-    /// <summary>The arguments of a track's RTP, filled again for each packet and frame.</summary>
+    /// <summary>The event arguments for a track's RTP, refilled for each packet and frame.</summary>
     internal sealed class RtpReuse
     {
         public RawRtpDataEventArgs Raw;
@@ -154,7 +154,7 @@ namespace SharpRTSPClient
         public TrackDataEventArgs TrackData;
     }
 
-    /// <summary>The arguments, reports and replies of a track's RTCP, filled again for each packet.</summary>
+    /// <summary>The event arguments, reports and replies for a track's RTCP, refilled for each packet.</summary>
     internal sealed class RtcpReuse
     {
         public RawRtcpDataEventArgs Raw;

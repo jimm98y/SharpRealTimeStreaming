@@ -99,9 +99,6 @@ namespace SharpRTSPServer
         /// </summary>
         public override bool IsReady => true;
 
-        // 15 bits, from a random start as RTP sequence numbers are, so that a receiver does not
-        // take a restarted sender for the stream it was following.
-
         /// <summary>
         /// Ctor.
         /// </summary>
@@ -139,7 +136,7 @@ namespace SharpRTSPServer
         {
             lock (Packetizing)
             {
-                // of a payload descriptor of a 15 bit picture ID, S of the first packet's partition 0
+                // every packet gets a payload descriptor with a 15 bit picture ID; the first has the S bit and partition 0
                 var packetizer = _packetizer ??= CreatePacketizer(new RTPPayloadFormat(Codec, VideoClock));
                 ReadOnlySpan<byte> frame = Joined(samples, packets).Span;
                 packets.IsKeyFrame = packetizer.IsKeyFrame(frame);

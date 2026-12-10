@@ -23,7 +23,7 @@ using System;
 
 namespace SharpRTP
 {
-    /// <summary>Bits read of a span, the most significant first; past its end, zeros, and <see cref="Ok"/> false.</summary>
+    /// <summary>Reads bits from a span, most significant first; past its end, it reads zeros and <see cref="Ok"/> becomes false.</summary>
     internal ref struct BitReader
     {
         private readonly ReadOnlySpan<byte> _data;
@@ -37,12 +37,12 @@ namespace SharpRTP
 
         public bool Ok => _bit <= _data.Length * 8;
 
-        /// <summary>The bits read so far, of the start of the span.</summary>
+        /// <summary>The bits read so far, counted from the start of the span.</summary>
         public int Position => _bit;
 
         public int Read(int count)
         {
-            // of each byte, as many of its bits as are wanted
+            // from each byte, as many of its bits as are wanted
             int value = 0;
             while (count > 0)
             {
@@ -59,7 +59,7 @@ namespace SharpRTP
         public void Skip(int count) => _bit += count;
     }
 
-    /// <summary>Bits written to a span, the most significant first, of its bytes cleared as they are begun.</summary>
+    /// <summary>Writes bits to a span, most significant first, clearing each byte when it starts writing to it.</summary>
     internal ref struct BitWriter
     {
         private readonly Span<byte> _data;
@@ -74,7 +74,7 @@ namespace SharpRTP
         /// <summary>The bits written so far.</summary>
         public int Position => _bit;
 
-        /// <summary>The bytes begun so far.</summary>
+        /// <summary>The bytes written to so far, including a partly written last byte.</summary>
         public int Bytes => (_bit + 7) >> 3;
 
         public void Write(int value, int count)
@@ -92,7 +92,7 @@ namespace SharpRTP
             }
         }
 
-        /// <summary>The bits of a span, its first <paramref name="count"/>.</summary>
+        /// <summary>Writes the first <paramref name="count"/> bits of a span.</summary>
         public void Write(ReadOnlySpan<byte> bits, int count)
         {
             if ((_bit & 7) == 0 && (count & 7) == 0)

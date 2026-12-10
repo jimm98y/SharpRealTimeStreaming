@@ -139,7 +139,7 @@ namespace SharpRTSPServer
         {
             lock (Packetizing)
             {
-                // of each packet, a frame's 20 ms on of the one before's
+                // within each packet, each frame's timestamp is 20 ms after the previous one's
                 var packetizer = _packetizer ??= CreatePacketizer(new RTPPayloadFormat(Codec, SamplingRate, 1, "octet-align=1"));
                 var writer = WriterOf(packets);
                 for (int i = 0; i < samples.Count; i++)
@@ -153,9 +153,9 @@ namespace SharpRTSPServer
         private IRTPPacketizer _packetizer;
 
         /// <summary>
-        /// Whether a sample is frames of the storage format, each of its header and as many speech bytes as its type has.
+        /// Checks that a sample consists of storage format frames, each a header followed by as many speech bytes as its type has.
         /// </summary>
-        /// <exception cref="ArgumentException">A frame of no type there is, or one that runs past the sample's end.</exception>
+        /// <exception cref="ArgumentException">A frame has a type that does not exist, or runs past the sample's end.</exception>
         private void CheckFrames(ReadOnlySpan<byte> sample)
         {
             for (int at = 0; at < sample.Length;)

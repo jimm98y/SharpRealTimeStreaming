@@ -27,8 +27,8 @@ client.ReceivedData += (sender, e) => { ... }
 information from the SDP - SPS/PPS and the like - in `e.StreamConfigurationData`.
 
 `ReceivedData` carries the frame in `e.Data`, and the same `e.TrackIndex` and `e.Kind` so you can
-tell which track it came from: of H.264, H.265 and H.266 each NAL unit behind its start code, of AV1
-each OBU with its size field, of the others the frame whole (see [SharpRTP](#sharprtp)). `ReceivedRawRTP` and `ReceivedRawRTCP` report the packets themselves
+tell which track it came from. For H.264, H.265 and H.266 the data is each NAL unit preceded by its start code,
+for AV1 each OBU with its size field, and for the other codecs the whole frame (see [SharpRTP](#sharprtp)). `ReceivedRawRTP` and `ReceivedRawRTCP` report the packets themselves
 the same way.
 
 For re-connection, you can optionally subscribe the `Stopped` event:
@@ -68,8 +68,8 @@ client.SendRTCP(trackIndex, client.BuildRtcpReceiverReport(ssrc));
 
 ### Streams with more than one track of a kind
 
-A stream is however many tracks it has: two qualities, two languages, or the metadata describing
-what is in the picture. Every one of them is reported the same way, and says which it is:
+A stream can have any number of tracks: two qualities, two languages, or the metadata describing
+what is in the picture. Every track is reported the same way, and each event says which track it is:
 
 ```cs
 client.AcceptTrack = _ => true;   // take all of them, not just the first of each kind
@@ -80,22 +80,22 @@ client.ReceivedRawRTP += (s, e) => Inspect(e.TrackIndex, e.Data);
 client.ReceivedRawRTCP += (s, e) => Inspect(e.TrackIndex, e.Data);
 ```
 
-Every one of these says which track it is about, and `TrackCount` says how many there are.
+Each of these events says which track it is about, and `TrackCount` says how many tracks there are.
 `SendRTCP` and `GetSsrc`/`SetSsrc` take the same index.
 
-Which of the offered tracks are set up is `AcceptTrack`, one question per track:
+`AcceptTrack` decides which of the offered tracks are set up. It is called once per track:
 
 ```cs
 client.AcceptTrack = _ => true;                            // everything on offer
 client.AcceptTrack = t => t.Kind == TrackKind.Video;       // pictures only
-client.AcceptTrack = t => t.Codec == "H265";               // the H265 one of two video tracks
+client.AcceptTrack = t => t.Codec == "H265";               // the H265 track out of two video tracks
 client.AcceptTrack = t => t.AcceptedSoFar < 2;             // the first two, whatever they are
 ```
 
-It is asked before anything is bound for the track, so one passed over costs no transport, no
-`SETUP` and nothing on the wire, and it is only asked about tracks this client could actually play.
-Unset, it takes the first track of each kind. `MaxTracks` bounds what a description can make the
-client set up whatever the filter says.
+It is called before anything is bound for the track, so a skipped track costs no transport, no
+`SETUP` and nothing on the wire, and it is only called for tracks this client can actually play.
+When it is not set, the client takes the first track of each kind. `MaxTracks` limits how many
+tracks a description can make the client set up, whatever the filter says.
 
 ### Knowing why a stream ended
 
@@ -135,7 +135,7 @@ h264Track.SetParameterSets(sps, pps); // Sequence Parameter Set (SPS) and Pictur
 var aacTrack = new AACTrack(audioSpecificConfig, samplingRate, channelCount); // audioSpecificConfig is provided by your audio source as byte[], samplingRate and channelCount are also properties of the audio source
 ```
 
-Create a stream source from the tracks an add it to the server:
+Create a stream source from the tracks and add it to the server:
 ```cs
 var streamSource = new RTSPStreamSource("stream1", h264Track, aacTrack);
 server.AddStreamSource(streamSource);
@@ -206,13 +206,13 @@ server.MulticastTimeToLive = 1; // one hop, so it stays on the local link
 ```
 
 To keep a group readable only by clients that were given the key, set the track to `SAVP` and the
-stream source's `SharedSrtpKey`, so every member is handed the one key the group sends under.
+stream source's `SharedSrtpKey`, so every member is given the single key the group's media is sent under.
 
 ### Limits and access control
 
-`MaxConnections` caps how many clients the server will hold at once (100 by default, `0` disables the limit). RTSPServerApp takes it from `RTSPServerApp:MaxConnections` of its `appsettings.json`.
+`MaxConnections` caps how many clients the server will hold at once (100 by default, `0` disables the limit). RTSPServerApp takes it from `RTSPServerApp:MaxConnections` in its `appsettings.json`.
 
-Connections that go quiet for longer than `SessionTimeout` are dropped and their sockets released. It is 60 seconds by default, the value RFC 2326 gives a session, and any RTSP request or RTCP receiver report from the client counts as a sign of life. The server tells the client the value as the `timeout` of the `Session` header of its SETUP response. Raise it for NVRs, hardware decoders and other clients that send their keepalives less often than once a minute:
+Connections that go quiet for longer than `SessionTimeout` are dropped and their sockets released. It is 60 seconds by default, the value RFC 2326 gives a session, and any RTSP request or RTCP receiver report from the client counts as a sign of life. The server tells the client the value in the `timeout` parameter of the `Session` header in its SETUP response. Raise it for NVRs, hardware decoders and other clients that send their keepalives less often than once a minute:
 
 ```cs
 server.SessionTimeout = TimeSpan.FromMinutes(5);
@@ -222,7 +222,7 @@ server.SessionTimeout = TimeSpan.FromMinutes(5);
 
 ### Packet buffers
 
-Every stream's packets are built in buffers of one pool, which keeps up to `RtpPackets.PooledBuffersPerSize` spare buffers of each size (16384 by default). The number of buffers lent out is not limited, but whenever it rises by more than that since it was last lower, the difference is allocated, and when it falls by more, the surplus is dropped. Once none of a packet's size is spare, one of the next size up is lent, so packets of one size can swing by up to twice the setting, half of it in buffers twice as long. A server of many streams fed in step - the same file looped on hundreds of streams at once, whose kept keyframes are all replaced together - can swing past it. Raise it before the first stream is fed; the spare buffers are kept for the life of the process:
+The packets of every stream are built in buffers from a single pool, which keeps up to `RtpPackets.PooledBuffersPerSize` spare buffers of each size (16384 by default). The number of buffers lent out is not limited, but whenever it rises by more than that above its most recent low, the difference is newly allocated, and when it falls by more than that, the surplus is dropped. When no spare buffer of a packet's size is left, the pool lends one of the next size up, so for packets of a single size the number lent out can swing by up to twice the setting, half of it in buffers twice as long. A server with many streams fed in step - for example the same file looped on hundreds of streams at once, where the kept keyframes of all of them are replaced together - can swing past the setting. Raise it before the first stream is fed; the spare buffers are kept for the life of the process:
 
 ```cs
 RtpPackets.PooledBuffersPerSize = 65536;
@@ -259,7 +259,7 @@ The client side needs no configuration: it answers whichever of the two schemes 
 
 #### Users
 
-The server is given an `IUserRepository`, so it can have as many users as it likes:
+The server is given an `IUserRepository`, so it can have any number of users:
 
 ```cs
 var users = new InMemoryUserRepository()
@@ -272,10 +272,10 @@ using (var server = new RTSPServer(8554, users))
 }
 ```
 
-It is asked per request rather than read once, so users added or removed while the server is running
-take effect on the next request - though removing one does not end the sessions they already have.
-Anything larger or longer lived than a handful of users in memory belongs behind an
-`IUserRepository` of your own:
+The repository is queried on every request rather than read once, so users added or removed while the
+server is running take effect on the next request - though removing a user does not end the sessions
+they already have. Anything larger or longer lived than a handful of users in memory belongs behind
+your own `IUserRepository`:
 
 ```cs
 public interface IUserRepository
@@ -284,8 +284,8 @@ public interface IUserRepository
 }
 ```
 
-The name it is given is whatever the client put in its Authorization header and is not evidence of
-anything; the server checks the password against whatever comes back. Returning null refuses. A
+The name it is given is whatever the client put in its Authorization header and proves nothing on
+its own; the server checks the password against the user that comes back. Returning null refuses. A
 repository that throws refuses too, and says so in the log.
 
 Passing no repository at all disables authentication entirely, which is only appropriate on a
@@ -295,7 +295,7 @@ Repeated failures from one address are answered slowly, so that guessing a passw
 fresh connections is not free:
 
 ```cs
-server.FailedAuthenticationsBeforeDelay = 5;              // per address, in a row
+server.FailedAuthenticationsBeforeDelay = 5;              // consecutive failures per address
 server.FailedAuthenticationDelay = TimeSpan.FromSeconds(1);
 ```
 
@@ -312,22 +312,22 @@ server.AuthorizeStream += (sender, e) =>
 {
     if (!TenantOwns(e.UserName, e.StreamID))
     {
-        e.Deny(404); // or 403 to say no outright, 401 to invite them to be somebody else
+        e.Deny(404); // or 403 to refuse outright, or 401 to ask for different credentials
     }
 };
 ```
 
 It is raised for every request that names a stream — DESCRIBE, SETUP, PLAY and the rest — after the
 request has authenticated and before the connection is attached to the stream, so a refused client is
-never sent any of its media. `e.UserName` is the user the request actually proved it is; everything
-else on the request came from the client. A handler that throws refuses the request. With no handler
+never sent any of the stream's media. `e.UserName` is the user the request actually authenticated as;
+everything else on the request came from the client unverified. A handler that throws refuses the request. With no handler
 the server behaves as it always did: any client that authenticates reaches every stream.
 
 ## SharpRTCP
 
-The RTCP both the client and the server speak (RFC 3550): sender and receiver reports, report
-blocks, source descriptions, Picture Loss Indications and goodbyes, each read, written into a buffer
-or created. It is referenced by both, and can be used without either.
+The RTCP that both the client and the server use (RFC 3550): sender and receiver reports, report
+blocks, source descriptions, Picture Loss Indications and goodbyes. Each can be read, written into a
+buffer or created. Both the client and the server reference it, and it can be used without either.
 
 [![NuGet version](https://img.shields.io/nuget/v/SharpRTCP.svg?style=flat-square)](https://www.nuget.org/packages/SharpRTCP)
 
@@ -352,23 +352,24 @@ byte[] rtcp = RTCPUtilities.CreateCompoundPacket(
 
 ## SharpRTP
 
-RTP payload formats of no transport: the packets of an encoded frame, and the frames of the packets.
-A packetizer writes payloads and markers, and the caller wraps each in its own RTP header, so the same
-code serves RTSP, WebRTC or anything else that sends RTP. A depacketizer is given the packets of a
-source in order and hands back each whole frame, or says one was lost: of video, a key frame to ask for.
+RTP payload formats, independent of any transport: they split an encoded frame into packets and put
+packets back together into frames. A packetizer writes payloads and markers, and the caller wraps each
+payload in its own RTP header, so the same code serves RTSP, WebRTC or anything else that sends RTP. A
+depacketizer is given a source's packets in order and hands back each complete frame, or reports that
+one was lost; for video, that means a key frame should be requested.
 
 | Encoding name | Payload format | A frame is |
 |---|---|---|
-| H264, H265, H266 | RFC 6184, 7798, 9328 | an access unit of Annex B |
-| AV1 | AV1 RTP v1.0 | a temporal unit of OBUs of their sizes |
+| H264, H265, H266 | RFC 6184, 7798, 9328 | an access unit in Annex B format |
+| AV1 | AV1 RTP v1.0 | a temporal unit of OBUs, each with its size field |
 | VP9, VP8 | RFC 9628, 7741 | a frame |
-| JPEG | RFC 2435 | a baseline JPEG, 4:2:2 or 4:2:0, of the standard Huffman tables |
+| JPEG | RFC 2435 | a baseline JPEG, 4:2:2 or 4:2:0, with the standard Huffman tables |
 | MP4V-ES | RFC 6416 | a frame |
-| vnd.onvif.metadata | ONVIF Streaming | a document, framed of the marker |
-| mpeg4-generic | RFC 3640 | an AAC access unit, of an ADTS header or not |
-| AMR, AMR-WB | RFC 4867 | frames of the storage format |
+| vnd.onvif.metadata | ONVIF Streaming | a document, delimited by the marker bit |
+| mpeg4-generic | RFC 3640 | an AAC access unit, with or without an ADTS header |
+| AMR, AMR-WB | RFC 4867 | frames in the storage format |
 | MP2T | RFC 2250 | transport packets |
-| opus, PCMU, PCMA, G722, G726-16/24/32/40, AAL2-G726-16/24/32/40 | RFC 3551; AAL2 of ITU-T I.366.2 | a frame a packet |
+| opus, PCMU, PCMA, G722, G726-16/24/32/40, AAL2-G726-16/24/32/40 | RFC 3551; AAL2 per ITU-T I.366.2 | one frame per packet |
 
 ```cs
 var format = new RTPPayloadFormat("H264", 90000, fmtp: "packetization-mode=1");
@@ -379,28 +380,30 @@ IRTPDepacketizer depacketizer = RTPPayloadFormats.CreateDepacketizer(format);
 depacketizer.Depacketize(payload, sequenceNumber, rtpTimestamp, marker, sink); // sink: IRTPFrameSink
 ```
 
-`IsKeyFrame` tells whether a viewer joining could start on a frame. Of VP8, VP9 and AV1, a depacketizer hands
-back nothing before the first key frame or sequence header, and says so as it would of a frame lost. Of JPEG,
-it reads ONVIF's header extension of an image larger than 2040 pixels (`IRTPHeaderExtensionReader`).
-`RTPPacketizerOptions.FramesPerPacket` sends several AAC access units in a packet. The packetizers of H.264,
-H.265 and H.266 are `IRTPNalUnitPacketizer`s too: they take an access unit's NAL units apart, as a list of
-`ReadOnlyMemory<byte>`, with no need to join them in Annex B first.
+`IsKeyFrame` tells whether a newly joining viewer could start decoding at a frame. For VP8, VP9 and AV1, a
+depacketizer hands back nothing before the first key frame or sequence header, and reports this as it would a
+lost frame. For JPEG, it reads ONVIF's header extension for images larger than 2040 pixels
+(`IRTPHeaderExtensionReader`). `RTPPacketizerOptions.FramesPerPacket` sends several AAC access units in one
+packet. The H.264, H.265 and H.266 packetizers are also `IRTPNalUnitPacketizer`s: they accept an access unit's
+NAL units separately, as a list of `ReadOnlyMemory<byte>`, so there is no need to join them into Annex B first.
 
-Sending and receiving allocate nothing once their buffers have grown to the stream. A writer that also implements
-`IRTPPayloadPartsWriter` is given a fragment's payload header and its data apart, and saves a copy of the data.
+Sending and receiving allocate nothing once their buffers have grown to fit the stream. A writer that also
+implements `IRTPPayloadPartsWriter` receives a fragment's payload header and its data separately, which saves
+copying the data.
 
 The server's tracks and the client are built on it:
 
-- A track hands its samples to the packetizer of its codec. Small NAL units and OBUs go together in one packet
-  (STAP-A, AP, an AV1 packet of several OBU elements), and an AAC frame larger than a packet goes in fragments.
-  H.264, H.265 and H.266 NAL units may be bare, behind a start code, or behind an mp4's four byte length, which
-  is taken off. Several samples of VP8, MPEG-4 Visual or metadata are the parts of one frame; several of VP9, the
-  frames of one picture, sent as their superframe.
-- The client's `ReceivedData` hands out each frame as its depacketizer makes it whole: of AAC, one access unit
-  an event. A frame of a lost packet is dropped rather than handed out broken, and of VP8, VP9 and AV1 nothing
-  is handed out before the first key frame. AAC of `AAC-lbr` and AMR-WB are played too, and G.722 of its static
-  payload type 9. G.726 of AAL2's packing (`AAL2-G726-32`, as ffmpeg's encoder sends it) is handed out packed as
-  RFC 3551's `G726-32` is, and reported under that name, so a caller reads one layout whichever the server sends.
+- A track hands its samples to the packetizer for its codec. Small NAL units and OBUs are combined into one
+  packet (STAP-A, AP, or an AV1 packet with several OBU elements), and an AAC frame larger than a packet is
+  fragmented. H.264, H.265 and H.266 NAL units may be bare, preceded by a start code, or preceded by an mp4
+  four-byte length, which is removed. Several samples of VP8, MPEG-4 Visual or metadata are treated as the parts
+  of one frame; several VP9 samples are the frames of one picture and are sent as a superframe.
+- The client's `ReceivedData` hands out each frame once its depacketizer has completed it; for AAC, that is one
+  access unit per event. A frame with a lost packet is dropped rather than handed out broken, and for VP8, VP9
+  and AV1 nothing is handed out before the first key frame. `AAC-lbr` AAC and AMR-WB can be played too, as can
+  G.722 on its static payload type 9. G.726 in AAL2 packing (`AAL2-G726-32`, as ffmpeg's encoder sends it) is
+  repacked into the layout of RFC 3551's `G726-32` and reported under that name, so a caller reads one layout
+  whichever one the server sends.
 
 [SharpWebRTC](https://github.com/jimm98y/SharpWebRTC) is built on it too: its `PeerConnection.SendFrame` and
 `FrameReceived` use these packetizers and depacketizers, and its packet writer takes the payload in parts.
@@ -408,7 +411,7 @@ The server's tracks and the client are built on it:
 ## Logging
 
 Both libraries report through an `ILog` that belongs to the client or server rather than to the
-process. Nothing is shared between two of them, so one noisy stream can be followed without turning
+process. Two clients or servers share nothing, so one noisy stream can be followed without turning
 trace on for everything else:
 
 ```cs
@@ -438,10 +441,10 @@ public interface ILog
 }
 ```
 
-`DefaultLog` is what a client or server uses when it is not given anything: it writes to the debug
-output, and its `Sink` can be pointed elsewhere without implementing the interface. Trace is off on
-it, deliberately - that is the level the per-packet lines are written at, and formatting them costs
-more than sending the media does.
+`DefaultLog` is what a client or server uses when it is not given a logger: it writes to the debug
+output, and its `Sink` can be redirected without implementing the interface. Trace is deliberately
+off by default - per-packet lines are written at that level, and formatting them costs more than
+sending the media does.
 
 Hosts that already use `Microsoft.Extensions.Logging` can pass an `ILoggerFactory` to the
 constructor instead, and the messages arrive structured. Doing that overrides `Logger`.

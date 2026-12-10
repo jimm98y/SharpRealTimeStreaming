@@ -25,7 +25,8 @@ using System.Reflection;
 namespace SharpRTSPServer.Tests
 {
     /// <summary>
-    /// Of a thousand tracks two draw the same SSRC now and then: a drawn one taken is drawn again, one set by hand refused.
+    /// Among a thousand tracks, two now and then draw the same SSRC: a drawn one that is taken is drawn again, and one set
+    /// by hand is refused.
     /// </summary>
     [TestClass]
     public class SsrcClashTests
@@ -33,7 +34,7 @@ namespace SharpRTSPServer.Tests
         private static readonly byte[] Sps = { 0x67, 0x42, 0x00, 0x1E };
         private static readonly byte[] Pps = { 0x68, 0xCE, 0x3C, 0x80 };
 
-        // as if the track had drawn this SSRC: set past the setter, which would take it as set by hand
+        // as if the track had drawn this SSRC: set behind the setter's back, since the setter would treat it as set by hand
         private static void Drew(TrackBase track, uint ssrc) =>
             typeof(TrackBase).GetField("_ssrc", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(track, ssrc);
 
@@ -83,7 +84,7 @@ namespace SharpRTSPServer.Tests
             uint drawn = first.SSRC;
             server.AddStreamSource(new RTSPStreamSource("one", first, null));
 
-            // the stream already added may be playing: its SSRC stays
+            // the stream already added may be playing, so its SSRC stays
             Assert.ThrowsExactly<ArgumentException>(() =>
                 server.AddStreamSource(new RTSPStreamSource("two", new H264Track(Sps, Pps) { SSRC = drawn }, null)));
             Assert.AreEqual(drawn, first.SSRC);

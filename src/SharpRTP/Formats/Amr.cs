@@ -24,10 +24,10 @@ using System;
 namespace SharpRTP
 {
     /// <summary>
-    /// The frames of a stream of AMR or AMR-WB sent (RFC 4867), of the storage format (RFC 4867 5.3) - each frame a header
-    /// byte of its type and quality, then its speech bytes - one or more of them: as many in a packet as fit, of no mode
-    /// request, octet-aligned or bandwidth-efficient as the fmtp says; each packet of the timestamp of its first frame, and
-    /// marked. No interleaving, no CRC.
+    /// Sends the frames of an AMR or AMR-WB stream (RFC 4867), given in the storage format (RFC 4867 5.3) - each frame a
+    /// header byte holding its type and quality, then its speech bytes - one or more at a time. Each packet carries as
+    /// many frames as fit, with no mode request, octet-aligned or bandwidth-efficient as the fmtp says; each packet has
+    /// the timestamp of its first frame and is marked. No interleaving, no CRC.
     /// </summary>
     internal sealed class AmrPacketizer : IRTPPacketizer
     {
@@ -53,7 +53,7 @@ namespace SharpRTP
                     int type = (frames[end] >> 3) & 0x0F;
                     int speech = Amr.SpeechBits(_wideband, type);
                     if (speech < 0 || end + 1 + ((speech + 7) >> 3) > frames.Length)
-                        return false; // a frame of no type, or one cut short
+                        return false; // a frame of an invalid type, or one cut short
                     int more = _octetAligned ? 8 + ((speech + 7) >> 3) * 8 : 6 + speech;
                     if (count > 0 && (bits + more + 7) >> 3 > maxPayload)
                         break;
@@ -67,10 +67,10 @@ namespace SharpRTP
                 var packet = new BitWriter(_packet);
                 packet.Write(15, 4); // CMR: no mode request
                 if (_octetAligned)
-                    packet.Write(0, 4); // of 4 bits reserved
+                    packet.Write(0, 4); // 4 reserved bits
                 for (int i = 0, frame = at; i < count; i++)
                 {
-                    // F, FT, Q, of 2 bits reserved octet-aligned
+                    // F, FT, Q, and 2 reserved bits when octet-aligned
                     int type = (frames[frame] >> 3) & 0x0F;
                     packet.Write(i + 1 < count ? 1 : 0, 1);
                     packet.Write(type, 4);
@@ -97,9 +97,9 @@ namespace SharpRTP
     }
 
     /// <summary>
-    /// The frames of the packets of a stream of AMR or AMR-WB (RFC 4867), octet-aligned or bandwidth-efficient as the fmtp
-    /// says: each of the storage format, of its header byte, of the packet's timestamp and its place in it. No
-    /// interleaving, no CRC.
+    /// Reads the frames from the packets of an AMR or AMR-WB stream (RFC 4867), octet-aligned or bandwidth-efficient as
+    /// the fmtp says: each is delivered in the storage format, with its header byte, and a timestamp from the packet's
+    /// timestamp and the frame's position in it. No interleaving, no CRC.
     /// </summary>
     internal sealed class AmrDepacketizer : IRTPDepacketizer
     {
@@ -131,7 +131,7 @@ namespace SharpRTP
                 if (_octetAligned)
                     bits.Skip(2);
                 if (!bits.Ok || Amr.SpeechBits(_wideband, type) < 0)
-                    return; // a table of contents cut short, or of a frame of no type
+                    return; // a table of contents cut short, or a frame of an invalid type
                 if (count == _types.Length)
                     Array.Resize(ref _types, count * 2);
                 _types[count++] = (type << 3) | (quality << 2);
@@ -149,19 +149,19 @@ namespace SharpRTP
                 if (!bits.Ok)
                     return; // the speech of a frame cut short
                 if (bytes * 8 > speech)
-                    _frame[bytes] &= (byte)(0xFF << (bytes * 8 - speech)); // the padding of 0 bits
+                    _frame[bytes] &= (byte)(0xFF << (bytes * 8 - speech)); // zero the padding bits
                 sink.Frame(_frame, 0, 1 + bytes, unchecked(timestamp + (uint)(i * Amr.FrameDuration(_wideband))));
             }
         }
 
-        // octet-aligned (RFC 4867 4.4): the CMR, the table of contents a byte each, then each frame of whole bytes - copied as they are
+        // octet-aligned (RFC 4867 4.4): the CMR, a table-of-contents byte per frame, then each frame in whole bytes - copied as is
         private void Octets(ReadOnlySpan<byte> payload, uint timestamp, IRTPFrameSink sink)
         {
             int count = 0;
             for (int at = 1; ; at++)
             {
                 if (at >= payload.Length || Amr.SpeechBits(_wideband, (payload[at] >> 3) & 0x0F) < 0)
-                    return; // a table of contents cut short, or of a frame of no type
+                    return; // a table of contents cut short, or a frame of an invalid type
                 count++;
                 if ((payload[at] & 0x80) == 0)
                     break;
@@ -178,7 +178,7 @@ namespace SharpRTP
                 payload.Slice(speechAt, bytes).CopyTo(_frame.AsSpan(1));
                 speechAt += bytes;
                 if (bytes * 8 > speech)
-                    _frame[bytes] &= (byte)(0xFF << (bytes * 8 - speech)); // the padding of 0 bits
+                    _frame[bytes] &= (byte)(0xFF << (bytes * 8 - speech)); // zero the padding bits
                 sink.Frame(_frame, 0, 1 + bytes, unchecked(timestamp + (uint)(i * Amr.FrameDuration(_wideband))));
             }
         }
@@ -186,7 +186,7 @@ namespace SharpRTP
 
     internal static class Amr
     {
-        // the bits of speech of each frame type (3GPP TS 26.101, 26.201): of a type of none, -1; of NO_DATA and SPEECH_LOST, 0
+        // the speech bits of each frame type (3GPP TS 26.101, 26.201): -1 for an invalid type; 0 for NO_DATA and SPEECH_LOST
         private static readonly int[] Narrowband = { 95, 103, 118, 134, 148, 159, 204, 244, 39, -1, -1, -1, -1, -1, -1, 0 };
         private static readonly int[] Wideband = { 132, 177, 253, 285, 317, 365, 397, 461, 477, 40, -1, -1, -1, -1, 0, 0 };
 
@@ -194,10 +194,10 @@ namespace SharpRTP
 
         internal static int SpeechBits(bool wideband, int type) => (wideband ? Wideband : Narrowband)[type & 0x0F];
 
-        /// <summary>A frame's samples, of 20 ms: of AMR at 8 kHz, of AMR-WB at 16 kHz.</summary>
+        /// <summary>The samples in a 20 ms frame: AMR at 8 kHz, AMR-WB at 16 kHz.</summary>
         internal static int FrameDuration(bool wideband) => wideband ? 320 : 160;
 
-        /// <summary>Whether octet-aligned; of interleaving, CRCs, robust sorting or more channels than one, an exception.</summary>
+        /// <summary>Whether the format is octet-aligned; throws for interleaving, CRCs, robust sorting or more than one channel.</summary>
         internal static bool Check(RTPPayloadFormat format)
         {
             if (format.GetInt("interleaving", 0) > 0 || format.GetInt("crc", 0) != 0 || format.GetInt("robust-sorting", 0) != 0 || format.Channels > 1)

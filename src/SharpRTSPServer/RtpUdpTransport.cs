@@ -228,7 +228,7 @@ namespace SharpRTSPServer
         }
 
         /// <summary>
-        /// Turns a destination into one of these sockets can actually send to.
+        /// Turns a destination into one these sockets can actually send to.
         /// </summary>
         /// <remarks>
         /// A name can hold addresses of both families and a socket can only send to its own, so the
@@ -404,7 +404,7 @@ namespace SharpRTSPServer
                         continue;
                     }
 
-                    // Before anything is made of it. What arrives here is taken as the client's, and
+                    // Checked before the datagram is used. What arrives here is taken as the client's, and
                     // this port is reachable by anything that can route to it.
                     if (!IsExpectedSource(from, destination()))
                     {

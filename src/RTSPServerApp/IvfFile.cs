@@ -6,13 +6,13 @@ using System.IO;
 using System.Text;
 
 /// <summary>
-/// The frames of an IVF file: libvpx's container of VP8, VP9 and AV1 - a 32 byte header of the codec, the picture's size
-/// and the time base, then each frame of its size and its time. VP8 has no other home than WebM and IVF: MP4 has none.
-/// Read once of each path, of every stream that plays it: the frames are only read after.
+/// The frames of an IVF file, libvpx's container for VP8, VP9 and AV1: a 32 byte header with the codec, the picture size
+/// and the time base, then each frame preceded by its size and timestamp. VP8 can only be stored in WebM and IVF: MP4 has
+/// no mapping for it. Each path is read once and shared by every stream that plays it; after that the frames are only read.
 /// </summary>
 internal sealed class IvfFile
 {
-    /// <summary>The clock of video's RTP timestamps.</summary>
+    /// <summary>The clock rate of video RTP timestamps.</summary>
     public const int VideoClock = 90000;
 
     private static readonly ConcurrentDictionary<string, Lazy<IvfFile>> Files = new ConcurrentDictionary<string, Lazy<IvfFile>>(StringComparer.OrdinalIgnoreCase);
@@ -28,16 +28,16 @@ internal sealed class IvfFile
 
     public List<byte[]> Frames { get; } = new List<byte[]>();
 
-    /// <summary>Each frame's time in the clock of video, from the start of the file.</summary>
+    /// <summary>Each frame's time on the video clock, from the start of the file.</summary>
     public List<long> Clock { get; } = new List<long>();
 
-    /// <summary>The indices of the key frames, in order: the first frame always counted one.</summary>
+    /// <summary>The indices of the key frames, in order; the first frame is always counted as one.</summary>
     private readonly List<int> _keyFrames = new List<int>();
 
-    /// <summary>The time of the whole file in the clock of video: its last frame's time and one frame more.</summary>
+    /// <summary>The duration of the whole file on the video clock: the last frame's time plus one frame.</summary>
     public long DurationClock { get; private set; }
 
-    /// <summary>The file of the path, read the first time it is asked for.</summary>
+    /// <summary>The file at the path, read the first time it is requested.</summary>
     public static IvfFile Open(string path) => Files.GetOrAdd(Path.GetFullPath(path), p => new Lazy<IvfFile>(() => Read(p))).Value;
 
     private static IvfFile Read(string path)
@@ -82,8 +82,9 @@ internal sealed class IvfFile
     private long ToClock(ulong timestamp) => (long)(timestamp * (ulong)VideoClock * Scale / Rate);
 
     /// <summary>
-    /// Whether a frame is a key frame: of VP8 its frame tag's P bit clear (RFC 6386 9.1); of VP9 its frame_type, after the
-    /// frame marker, the profile and show_existing_frame (VP9 6.2). Of another codec, none but the first.
+    /// Whether a frame is a key frame: for VP8, the P bit of its frame tag is clear (RFC 6386 9.1); for VP9, its frame_type,
+    /// which follows the frame marker, the profile and show_existing_frame (VP9 6.2). For other codecs, only the first frame
+    /// counts.
     /// </summary>
     internal static bool IsKeyFrame(string fourCC, ReadOnlySpan<byte> frame)
     {
@@ -95,14 +96,14 @@ internal sealed class IvfFile
                 return (frame[0] & 0x01) == 0;
             case "VP90":
                 int profile = ((frame[0] >> 5) & 1) | (((frame[0] >> 4) & 1) << 1);
-                int at = profile == 3 ? 3 : 2; // the bit of show_existing_frame, counted from the top after the marker and profile
+                int at = profile == 3 ? 3 : 2; // the position of the show_existing_frame bit, counted from the top after the marker and profile
                 return (frame[0] >> 6) == 2 && ((frame[0] >> (5 - at)) & 1) == 0 && ((frame[0] >> (4 - at)) & 1) == 0;
             default:
                 return false;
         }
     }
 
-    /// <summary>The last key frame at or before a time of the file, in the clock of video.</summary>
+    /// <summary>The last key frame at or before a time in the file, on the video clock.</summary>
     public int KeyFrameAtOrBefore(long clock)
     {
         int found = _keyFrames[0];
@@ -115,7 +116,7 @@ internal sealed class IvfFile
         return found;
     }
 
-    /// <summary>The key frame after a frame; the count of the frames where there is none, of the next time round.</summary>
+    /// <summary>The next key frame after a frame; if there is none, the frame count, so the next loop starts there.</summary>
     public int KeyFrameAfter(int index)
     {
         foreach (int key in _keyFrames)

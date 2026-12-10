@@ -88,24 +88,13 @@ namespace SharpRTCP
         }
 
         /// <summary>
-        /// Records the pairing a sender report carries: a wall clock time, and the RTP timestamp of
-        /// that same instant on this stream.
+        /// Records the pairing a sender report carries, as <see cref="RecordSenderReport(DateTime, uint)"/> does - unless
+        /// the report's packet count says the sender has sent no RTP yet, in which case the pairing belongs to no stream.
         /// </summary>
         /// <remarks>
-        /// This pairing is the only thing that makes two streams comparable. Each has its own clock,
-        /// running at its own rate from a starting point the sender picked at random, so their RTP
-        /// timestamps say nothing about each other. Both reports come from one sender and one clock,
-        /// which is what makes the streams line up - the sender's clock does not have to agree with
-        /// ours, or with anything else, for that to hold.
-        /// </remarks>
-        /// <summary>
-        /// Records the pairing of a sender report, as <see cref="RecordSenderReport(DateTime, uint)"/> does - unless the sender
-        /// has sent no RTP yet, which its packet count says: its pairing is then of no stream.
-        /// </summary>
-        /// <remarks>
-        /// Wowza sends such a report as a stream starts, of an RTP timestamp of 0 and its wall clock: 0 is no time of the
-        /// stream's clock, and placed against it, its frames came hours early, then - as its real reports came, of its own
-        /// clock - weeks late.
+        /// Wowza sends such a report as a stream starts, with an RTP timestamp of 0 and its wall clock. 0 is not a time on
+        /// the stream's clock: frames placed against it arrived hours early, and then - once the real reports, based on
+        /// its own clock, came in - weeks late.
         /// </remarks>
         /// <returns>Whether it was recorded.</returns>
         public bool RecordSenderReport(DateTime senderTimeUtc, uint rtpTimestamp, uint senderPacketCount)
@@ -116,6 +105,17 @@ namespace SharpRTCP
             return true;
         }
 
+        /// <summary>
+        /// Records the pairing a sender report carries: a wall clock time, and the RTP timestamp of
+        /// that same instant on this stream.
+        /// </summary>
+        /// <remarks>
+        /// This pairing is the only thing that makes two streams comparable. Each has its own clock,
+        /// running at its own rate from a starting point the sender picked at random, so their RTP
+        /// timestamps say nothing about each other. Both reports come from one sender and one clock,
+        /// which is what makes the streams line up - the sender's clock does not have to agree with
+        /// ours, or with anything else, for that to hold.
+        /// </remarks>
         public void RecordSenderReport(DateTime senderTimeUtc, uint rtpTimestamp)
         {
             lock (_syncGate)

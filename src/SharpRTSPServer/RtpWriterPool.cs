@@ -67,9 +67,9 @@ namespace SharpRTSPServer
         /// </summary>
         private static readonly TimeSpan STUCK_AFTER = TimeSpan.FromMilliseconds(50);
 
-        // The connections to write and the writers waiting for one without the gate: of it, of each frame of every
-        //  connection, the producers and all the writers took one lock and a pulse - of 1000 streams the most of the
-        //  server's time waiting on it. The gate is the threads' alone, of starting one and of the watchdog.
+        // The connections to write, and the writers waiting for one, are kept without the gate: with it, for every frame
+        //  of every connection, the producers and all the writers took one lock and a pulse - with 1000 streams, most of
+        //  the server's time was spent waiting on it. The gate is now used only for starting threads and for the watchdog.
         private readonly ConcurrentQueue<OutboundQueue> _runnable = new ConcurrentQueue<OutboundQueue>();
         private readonly SemaphoreSlim _wake = new SemaphoreSlim(0);
         private int _idle;
@@ -124,8 +124,8 @@ namespace SharpRTSPServer
                 }
             }
 
-            // a writer waiting woken; of none, another only while there are fewer than one per processor - past that, of
-            // the watchdog's, which looks for every one being stuck
+            // Wake a waiting writer; if there is none, start another only while there are fewer than one per processor.
+            // Past that, adding threads is the watchdog's job, which looks for every one being stuck
             if (Volatile.Read(ref _idle) > 0)
             {
                 _wake.Release();
@@ -155,14 +155,13 @@ namespace SharpRTSPServer
         {
             while (true)
             {
-                // A gate of its own. Waiting on the one the writers use would mean a pulse meant to
-                // wake a writer could wake this instead, and leave the connection it was for sitting
-                // in the queue until the next one came along.
+                // A lock of its own to wait on, rather than _gate, which starting threads takes: the watchdog sleeps
+                // here between checks, and only StartWatchdog and Dispose wake it.
                 lock (_watchGate)
                 {
-                    // stood down: parked until a connection has something to send, and woken of StartWatchdog - not a
-                    //  thread made again of each, which of a stream written faster than this looks was one every few of
-                    //  its looks, fifteen a second, of an OS thread and 200 bytes each
+                    // Stood down: parked until a connection has something to send, then woken by StartWatchdog - rather
+                    //  than a new thread being created each time, which for a stream written faster than this checks
+                    //  meant one every few checks, fifteen a second, each an OS thread and 200 bytes
                     while (!_watching && !_stopping)
                     {
                         Monitor.Wait(_watchGate);
@@ -212,7 +211,7 @@ namespace SharpRTSPServer
         /// <summary>
         /// Called under <see cref="_gate"/>.
         /// </summary>
-        // under _gate: the watchdog made of the first connection with something to send, then woken where it is parked
+        // under _gate: the watchdog is created for the first connection with something to send, and afterwards woken where it is parked
         private void StartWatchdog()
         {
             if (_watching)
@@ -315,8 +314,8 @@ namespace SharpRTSPServer
 
                 if (!_runnable.TryDequeue(out queue))
                 {
-                    // idle counted before the queue is looked at again, as a connection is queued before the idle are:
-                    // one queued meanwhile is seen here, or its producer sees this waiting and wakes it
+                    // Counted as idle before the queue is checked again, just as a connection is queued before the idle
+                    // count is read: one queued in the meantime is either seen here, or its producer sees this thread waiting and wakes it
                     Interlocked.Increment(ref _idle);
                     if (_runnable.IsEmpty && !_stopping)
                     {

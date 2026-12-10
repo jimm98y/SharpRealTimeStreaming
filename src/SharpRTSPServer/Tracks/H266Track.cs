@@ -191,7 +191,7 @@ namespace SharpRTSPServer
         {
             lock (Packetizing)
             {
-                // of a NAL unit larger than a packet, fragments; of small ones together, an aggregate
+                // a NAL unit larger than a packet is fragmented; small ones are aggregated together
                 var packetizer = _packetizer ??= CreateNalUnitPacketizer(new RTPPayloadFormat(Codec, VideoClock));
                 var units = NalUnits(samples);
                 packets.IsKeyFrame = packetizer.IsKeyFrame(units);

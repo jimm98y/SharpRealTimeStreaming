@@ -34,7 +34,7 @@ namespace SharpRTSPServer
         public string StreamID { get; }
 
         /// <summary>
-        /// Video track. Must be set before starting the server.
+        /// The tracks of this stream, in the order they were added.
         /// </summary>
         private readonly List<ITrack> _tracks = new List<ITrack>();
 
@@ -112,8 +112,8 @@ namespace SharpRTSPServer
 
         public HashSet<RTSPConnection> ConnectionList { get; } = new HashSet<RTSPConnection>(); // list of RTSP Listeners
 
-        // ConnectionList as of its last change, of the frames to read without the server's lock: a new array of each change,
-        //  under that lock, rather than the list copied under it of every frame
+        // A snapshot of ConnectionList as of its last change, so frames can read it without the server's lock: a new array is
+        //  built on each change, under that lock, rather than the list being copied under it for every frame
         private volatile RTSPConnection[] _connections = Array.Empty<RTSPConnection>();
         internal RTSPConnection[] Connections
         {
@@ -126,8 +126,9 @@ namespace SharpRTSPServer
         }
 
         /// <summary>
-        /// Raised when a client is added to <see cref="ConnectionList"/> or leaves it - of a producer that feeds the stream
-        /// only while somebody watches. Raised under the server's lock: a handler only notes it, and waits for nothing.
+        /// Raised when a client is added to <see cref="ConnectionList"/> or leaves it - for a producer that feeds the stream
+        /// only while somebody is watching. Raised under the server's lock, so a handler should only note the change and
+        /// must not wait for anything.
         /// </summary>
         public event EventHandler ConnectionsChanged;
 
@@ -219,13 +220,6 @@ namespace SharpRTSPServer
 
             previous?.Release();
         }
-        /// <summary>
-        /// Where a track has got to on its own RTP clock, if it has had anything to send.
-        /// </summary>
-        /// <remarks>
-        /// Read from the track rather than kept here, so that it is the same number whether the
-        /// media is being sent or merely produced.
-        /// </remarks>
         /// <summary>
         /// The group this stream is sent to, once anybody has asked for it that way.
         /// </summary>
@@ -411,6 +405,13 @@ namespace SharpRTSPServer
             }
         }
 
+        /// <summary>
+        /// Where a track has got to on its own RTP clock, if it has had anything to send.
+        /// </summary>
+        /// <remarks>
+        /// Read from the track rather than kept here, so that it is the same number whether the
+        /// media is being sent or merely produced.
+        /// </remarks>
         internal bool TryGetLastRtpTimestamp(int streamType, out uint rtpTimestamp)
         {
             rtpTimestamp = 0;
@@ -469,15 +470,6 @@ namespace SharpRTSPServer
             this.Sdp = sdp;
         }
 
-        /// <summary>
-        /// Gives every media section an "a=control:trackID=N" attribute, which is what SETUP uses to
-        /// identify the track. Sections that already have one are left as they are, and an SDP that
-        /// needs nothing added is returned untouched.
-        /// </summary>
-        /// <remarks>
-        /// Only media level attributes count. A session level "a=control:" says nothing about the
-        /// individual tracks, and treating it as if it did left every media section without one.
-        /// </remarks>
         /// <summary>
         /// One media section of an SDP, as far as the server needs to understand it.
         /// </summary>
@@ -540,21 +532,20 @@ namespace SharpRTSPServer
         }
 
         /// <summary>
-        /// The value a client uses to address one of this source's tracks, as the SDP advertises it.
+        /// The control URL a client uses to set up this particular track, as the SDP advertises it.
         /// </summary>
         /// <remarks>
+        /// <para>
+        /// Taken from the description where there is one, since an overridden SDP says what the
+        /// tracks of the stream it describes are called and a client will use what it was given.
+        /// </para>
+        /// <para>
         /// An overridden SDP brings its own control attributes, and they are not always
         /// "trackID=N" - cameras use "track1", "video", or a whole URL. Assuming the generated
         /// form meant SETUP could not find the track at all, and the RTP-Info of a PLAY named a URL
         /// the client had never used. The section is matched by its media type rather than its
         /// position, so an SDP that lists audio first is read the right way round.
-        /// </remarks>
-        /// <summary>
-        /// The control URL a client uses to set up this particular track.
-        /// </summary>
-        /// <remarks>
-        /// Taken from the description where there is one, since an overridden SDP says what the
-        /// tracks of the stream it describes are called and a client will use what it was given.
+        /// </para>
         /// </remarks>
         public string GetTrackControl(ITrack track)
         {
@@ -633,6 +624,15 @@ namespace SharpRTSPServer
             return null;
         }
 
+        /// <summary>
+        /// Gives every media section an "a=control:trackID=N" attribute, which is what SETUP uses to
+        /// identify the track. Sections that already have one are left as they are, and an SDP that
+        /// needs nothing added is returned untouched.
+        /// </summary>
+        /// <remarks>
+        /// Only media level attributes count. A session level "a=control:" says nothing about the
+        /// individual tracks, and treating it as if it did left every media section without one.
+        /// </remarks>
         private static string AddMissingTrackControlAttributes(string sdp)
         {
             var lines = new List<string>();

@@ -44,7 +44,7 @@ internal class RTSPServerWorker : BackgroundService
         public string FilePath { get; set; }
         public string StreamID { get; set; }
         public bool Shuffle { get; set; }
-        // the AAC frames of each RTP packet, and how they are laid out: HeadersFirst (RFC 3640) or HeaderBeforeEach
+        // how many AAC frames go in each RTP packet, and how they are laid out: HeadersFirst (RFC 3640) or HeaderBeforeEach
         public int AudioFramesPerPacket { get; set; } = 1;
         public SharpRTSPServer.AACFramesLayout AudioFramesLayout { get; set; }
     }
@@ -53,14 +53,14 @@ internal class RTSPServerWorker : BackgroundService
     {
         private bool _disposedValue;
         public string StreamID { get; }
-        /// <summary>The stream the file is fed to, of whose clients the ticker asks.</summary>
+        /// <summary>The stream the file is fed to; the ticker checks it for clients.</summary>
         public RTSPStreamSource Source { get; set; }
         public int VideoRtpBaseTime { get; set; }
         public Timer VideoTimer { get; set; }
         public int AudioRtpBaseTime { get; set; }
         public Timer AudioTimer { get; set; }
 
-        // what each wake-up of the worker's one timer runs of the tracks, null once stopped
+        // what each wake-up of the worker's single timer runs for each track; null once stopped
         public Action VideoTick { get; set; }
         public Action AudioTick { get; set; }
         public IsoStream IsoStream { get; set; }
@@ -85,7 +85,7 @@ internal class RTSPServerWorker : BackgroundService
         public double LoopOffsetSeconds { get; set; }
 
         /// <summary>
-        /// The furthest into the file any track of it has reached this time round, in seconds.
+        /// The furthest into the file any of its tracks has reached this time round, in seconds.
         /// </summary>
         /// <remarks>
         /// What the loop advances by, so that the track which ran out first does not carry the
@@ -107,21 +107,22 @@ internal class RTSPServerWorker : BackgroundService
         public bool VideoRewinding { get; set; }
 
         /// <summary>
-        /// Of nobody watching, the track neither read nor fed while its clock runs on: of a client again, it is moved
-        /// to where the clock says it plays now (<see cref="RTSPServerWorker"/>'s ResumeAtClock).
+        /// While nobody is watching, the track is neither read nor fed but its clock keeps running; when a client returns,
+        /// the track is moved to where the clock says it should be playing now (<see cref="RTSPServerWorker"/>'s ResumeAtClock).
         /// </summary>
         public bool VideoIdle { get; set; }
-        // the most samples of each track the next tick sends: PACING_MAX_PER_WAKE of each PACING_WAKE_MS since its pacer's last
-        //  pass, of its pacer
+        // the maximum number of samples per track the next tick sends: PACING_MAX_PER_WAKE for each PACING_WAKE_MS since
+        //  its pacer's last pass, set by its pacer
         public int MaxPerTick { get; set; } = PACING_MAX_PER_WAKE;
         public bool AudioIdle { get; set; }
 
-        /// <summary>How long once round the file is, in seconds, of its tracks' sample timings; 0 until a track resumes.</summary>
+        /// <summary>The length of one pass through the file, in seconds, from its tracks' sample timings; 0 until a track resumes.</summary>
         public double DurationSeconds { get; set; }
 
         /// <summary>
-        /// Of the picture resumed at the keyframe before the clock, the index of the one after: once that keyframe is fed,
-        /// as the picture a client joining has at once, the track is read on at this one, at its time - -1 of none.
+        /// When the video resumes at the keyframe before the clock, the index of the keyframe after it: once the first
+        /// keyframe has been fed, giving a joining client a picture at once, reading continues from this one, at its own
+        /// time. -1 if there is none.
         /// </summary>
         public int VideoNextKeyFrame { get; set; } = -1;
 
@@ -203,9 +204,6 @@ internal class RTSPServerWorker : BackgroundService
     private volatile bool _stopping;
 
     /// <summary>
-    /// Basic sends the password in a reversible form, so it stays off unless the config asks for it.
-    /// </summary>
-    /// <summary>
     /// The users this server will authenticate, read from the Users section of appsettings.json.
     /// </summary>
     /// <remarks>
@@ -249,6 +247,9 @@ internal class RTSPServerWorker : BackgroundService
         return !bool.TryParse(value, out bool keep) || keep;
     }
 
+    /// <summary>
+    /// Basic sends the password in a reversible form, so it stays off unless the config asks for it.
+    /// </summary>
     private static RtspAuthenticationScheme ReadAuthenticationScheme(string allowBasicAuthentication)
     {
         return bool.TryParse(allowBasicAuthentication, out bool allowBasic) && allowBasic
@@ -278,17 +279,17 @@ internal class RTSPServerWorker : BackgroundService
         if (mediaFiles == null)
             return Task.CompletedTask;
 
-        // the spare buffers of the packets kept of each size, before any stream is fed; of none set, the library's 16384.
-        //  Of many streams of one file looped in step, their keyframes kept and let go of together, more (RtpPackets.PooledBuffersPerSize)
+        // how many spare packet buffers of each size to keep, set before any stream is fed; if not set, the library's 16384.
+        //  Many streams looping one file in step, which keep and release their keyframes together, need more (RtpPackets.PooledBuffersPerSize)
         if (int.TryParse(_configuration["RTSPServerApp:PooledBuffersPerSize"], out int pooledBuffersPerSize) && pooledBuffersPerSize > 0)
             RtpPackets.PooledBuffersPerSize = pooledBuffersPerSize;
 
         _server = new RTSPServer(port, ReadUsers(_configuration, "RTSPServerApp:Users"), _loggerFactory);
         _server.AuthenticationScheme = ReadAuthenticationScheme(_configuration["RTSPServerApp:AllowBasicAuthentication"]);
-        // of none set, the library's default (RTSPServer.DEFAULT_MAX_CONNECTIONS, 100); of 0, no limit
+        // if not set, the library's default (RTSPServer.DEFAULT_MAX_CONNECTIONS, 100); 0 means no limit
         if (int.TryParse(_configuration["RTSPServerApp:MaxConnections"], out int maxConnections))
             _server.MaxConnections = maxConnections;
-        // seconds without a sign of life before a client is dropped; of none set, the library's default (60); of 0 or less, never
+        // seconds without a sign of life before a client is dropped; if not set, the library's default (60); 0 or less means never
         if (double.TryParse(_configuration["RTSPServerApp:SessionTimeoutSeconds"], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sessionTimeoutSeconds))
             _server.SessionTimeout = sessionTimeoutSeconds > 0 ? TimeSpan.FromSeconds(sessionTimeoutSeconds) : System.Threading.Timeout.InfiniteTimeSpan;
         List<MediaFileReader> mediaFileReaders = new List<MediaFileReader>();
@@ -394,15 +395,15 @@ internal class RTSPServerWorker : BackgroundService
                         //  next wake-up read later frames and send them first. One wake-up of the
                         //  track at a time keeps the frames in the order they were read, without
                         //  holding up the other track the way sending under the reader's lock would - and
-                        //  one still sending, the next skipped, not waiting on a thread of the pool.
+                        //  while one is still sending, the next is skipped rather than blocking a pool thread.
                         object videoFeedGate = new object();
                         var videoFeed = new List<ReadOnlyMemory<byte>>();
-                        // the track's samples read into one, its data valid until the next is read - fed before then:
-                        //  of a sample read of each, a MediaSample of each, half of what the server allocated
+                        // the track's samples are all read into this one object, whose data stays valid until the next
+                        //  read, so it is fed before then: a new MediaSample per read was half of what the server allocated
                         var videoSample = new MediaSample();
-                        // the sample's units parsed into the track's list: of an enumerable of each, an iterator of each sample
+                        // the sample's units are parsed into this list: an enumerable per sample allocated an iterator per sample
                         var videoSampleUnits = new List<ArraySegment<byte>>();
-                        // of the track's samples, their times: of the first resume, and kept
+                        // the timings of the track's samples: read on the first resume, then kept
                         SampleTiming[] videoTimings = null;
 
                         mediaFileReader.VideoTick = () =>
@@ -411,14 +412,15 @@ internal class RTSPServerWorker : BackgroundService
                                 return;
                             try
                             {
-                                // the other track of this file being fed, this wake left to it: of a wait, of each audio tick behind the picture of its
-                                //  file, of 300 streams half the server's CPU spun in the lock; the next wake sends what is due
+                                // if the file's other track is being fed, this wake-up gives way to it: waiting instead, with every
+                                //  audio tick queued behind its file's video, spun half the server's CPU in the lock with 300 streams;
+                                //  the next wake-up sends whatever is due
                                 if (!Monitor.TryEnter(mediaFileReader))
                                     return;
                                 try
                                 {
-                                    // of nobody watching, nothing read: of 1000 streams configured and no client, the
-                                    //  server read and fed them all, a core and a half
+                                    // nothing is read while nobody is watching: with 1000 streams configured and no clients,
+                                    //  the server used to read and feed them all, at a cost of a core and a half
                                     if (streamSource.ConnectionList.Count == 0)
                                     {
                                         mediaFileReader.VideoIdle = true;
@@ -497,19 +499,19 @@ internal class RTSPServerWorker : BackgroundService
 
                                         long videoPts = (long)((mediaFileReader.LoopOffsetSeconds + videoSeconds) * VIDEO_RTP_CLOCK);
 
-                                        // Fed under the lock, of the reader's buffer as it is, not copied: the
-                                        //  server packetizes it into packets of its own and queues them, a write
-                                        //  to a client no longer of the feeding - so the lock holds up only the
-                                        //  stream's other track, of the packetizing. The lock is of each stream:
-                                        //  its two tracks share a reader, other streams none - of one lock of all,
-                                        //  1000 streams' ticks queued at once queued on it. Of the copy of each
-                                        //  sample, 70% of what the server allocated.
+                                        // Fed under the lock straight from the reader's buffer, not copied: the
+                                        //  server packetizes it into its own packets and queues them, so writing
+                                        //  to a client is no longer part of feeding - the lock holds up only the
+                                        //  stream's other track, and only while packetizing. There is one lock
+                                        //  per stream: its two tracks share a reader, other streams do not - with
+                                        //  one lock for all, 1000 streams' ticks queued at once all queued on it.
+                                        //  Copying each sample was 70% of what the server allocated.
                                         videoFeed.Clear();
                                         AddUnits(videoFeed, units);
                                         rtspVideoTrack.FeedInRawSamples((uint)unchecked(mediaFileReader.VideoRtpBaseTime + videoPts), videoFeed);
 
-                                        // the keyframe before the clock sent, as the picture a client joining has at once:
-                                        //  the pictures after it skipped, the next read the next keyframe, at its time
+                                        // the keyframe before the clock has been sent, giving a joining client a picture at once:
+                                        //  the pictures after it are skipped, and the next read is the next keyframe, at its own time
                                         if (mediaFileReader.VideoNextKeyFrame >= 0)
                                         {
                                             int next = mediaFileReader.VideoNextKeyFrame;
@@ -521,7 +523,7 @@ internal class RTSPServerWorker : BackgroundService
                                             }
                                             else
                                             {
-                                                // of none after it, the first of the next time round: the end waited for
+                                                // if there is none after it, the next one is the first of the next loop: wait for the end
                                                 mediaFileReader.VideoSentThroughSeconds = mediaFileReader.LoopOffsetSeconds + mediaFileReader.DurationSeconds;
                                                 mediaFileReader.FurthestSeconds = Math.Max(mediaFileReader.FurthestSeconds, mediaFileReader.DurationSeconds);
                                             }
@@ -550,7 +552,7 @@ internal class RTSPServerWorker : BackgroundService
                         if (inputTrack is SharpMP4.Tracks.AACTrack aac)
                         {
                             rtspAudioTrack = new SharpRTSPServer.AACTrack(aac.AudioSpecificConfig.ToBytes(), (int)aac.SamplingRate, aac.ChannelCount);
-                            // of the stream's: of 2 frames of a packet, half the audio's packets of each client
+                            // set per stream: 2 frames per packet halves the number of audio packets sent to each client
                             ((SharpRTSPServer.AACTrack)rtspAudioTrack).FramesPerPacket = mediaFile.AudioFramesPerPacket;
                             ((SharpRTSPServer.AACTrack)rtspAudioTrack).FramesLayout = mediaFile.AudioFramesLayout;
                         }
@@ -560,8 +562,8 @@ internal class RTSPServerWorker : BackgroundService
                         }
                         else if (inputTrack is SharpMP4.Tracks.PcmTrack { Companding: not SharpMP4.Tracks.PcmCompanding.None, SampleRate: G711Audio.Clock, ChannelCount: 1 } pcm)
                         {
-                            // G.711 of 8 kHz mono, of a file of QuickTime's 'ulaw' or 'alaw': its samples read once of every
-                            //  stream of the file, and fed 20 ms at a time of the stream's clock - see G711Audio
+                            // 8 kHz mono G.711 from a file with QuickTime's 'ulaw' or 'alaw': its samples are read once for
+                            //  every stream of the file, and fed 20 ms at a time by the stream's clock - see G711Audio
                             bool aLaw = pcm.Companding == SharpMP4.Tracks.PcmCompanding.ALaw;
                             ITrack g711Track = aLaw ? new SharpRTSPServer.PCMATrack() : new SharpRTSPServer.PCMUTrack();
                             rtspAudioTrack = g711Track;
@@ -569,7 +571,7 @@ internal class RTSPServerWorker : BackgroundService
                             byte[] silence = new byte[G711Audio.PacketSamples];
                             silence.AsSpan().Fill(G711Audio.Silence(aLaw));
                             mediaFileReader.AudioRtpBaseTime = Random.Shared.Next();
-                            long g711Sent = 0; // the samples of the clock sent through
+                            long g711Sent = 0; // the clock position, in samples, sent so far
                             var g711Feed = new List<ReadOnlyMemory<byte>>(1) { default };
                             object g711Gate = new object();
 
@@ -588,15 +590,15 @@ internal class RTSPServerWorker : BackgroundService
                                     long due = (long)((mediaFileReader.Clock.Elapsed.TotalSeconds + PACING_LEAD_SECONDS) * G711Audio.Clock);
                                     if (mediaFileReader.AudioIdle)
                                     {
-                                        // of a client again, from where the clock plays now
+                                        // a client is back: resume from where the clock is playing now
                                         mediaFileReader.AudioIdle = false;
                                         g711Sent = due / G711Audio.PacketSamples * G711Audio.PacketSamples;
                                     }
 
                                     for (int sent = 0; sent < mediaFileReader.MaxPerTick && g711Sent + G711Audio.PacketSamples <= due; sent++)
                                     {
-                                        // of the file where the picture is: its rounds counted off as the picture's are, and
-                                        //  silence past the audio's end, of a picture that runs longer
+                                        // the position in the file where the picture is, with loops counted off the same way as the
+                                        //  picture's, and silence past the end of the audio when the picture runs longer
                                         long at = g711Sent - (long)Math.Round(mediaFileReader.LoopOffsetSeconds * G711Audio.Clock);
                                         g711Feed[0] = at >= 0 && at + G711Audio.PacketSamples <= g711.Length ? g711.AsMemory((int)at, G711Audio.PacketSamples) : silence;
                                         g711Track.FeedInRawSamples((uint)unchecked(mediaFileReader.AudioRtpBaseTime + g711Sent), g711Feed);
@@ -636,13 +638,14 @@ internal class RTSPServerWorker : BackgroundService
                                 return;
                             try
                             {
-                                // the other track of this file being fed, this wake left to it: of a wait, of each audio tick behind the picture of its
-                                //  file, of 300 streams half the server's CPU spun in the lock; the next wake sends what is due
+                                // if the file's other track is being fed, this wake-up gives way to it: waiting instead, with every
+                                //  audio tick queued behind its file's video, spun half the server's CPU in the lock with 300 streams;
+                                //  the next wake-up sends whatever is due
                                 if (!Monitor.TryEnter(mediaFileReader))
                                     return;
                                 try
                                 {
-                                    // as the picture: of nobody watching, nothing read
+                                    // as for the picture: nothing is read while nobody is watching
                                     if (streamSource.ConnectionList.Count == 0)
                                     {
                                         mediaFileReader.AudioIdle = true;
@@ -711,7 +714,7 @@ internal class RTSPServerWorker : BackgroundService
                                             mediaFileReader.LoopOffsetSeconds + audioSeconds + audioSampleSeconds;
 
                                         long audioPts = (long)((mediaFileReader.LoopOffsetSeconds + audioSeconds) * audioRtpClock);
-                                        // See the picture track: fed under the lock, of the reader's buffer.
+                                        // See the picture track: fed under the lock, straight from the reader's buffer.
                                         audioFeed.Clear();
                                         AddUnits(audioFeed, units);
                                         rtspAudioTrack.FeedInRawSamples((uint)unchecked(mediaFileReader.AudioRtpBaseTime + audioPts), audioFeed);
@@ -734,8 +737,8 @@ internal class RTSPServerWorker : BackgroundService
             }
             else if (Path.GetExtension(fileName).ToLowerInvariant() == ".ivf")
             {
-                // VP8 or VP9 of an IVF file - MP4 holds no VP8 - its frames read once of every stream of the file, and
-                //  fed as the MP4's are: of the stream's pacer, of the clock, of nobody watching nothing
+                // VP8 or VP9 from an IVF file - MP4 cannot hold VP8. Its frames are read once for every stream of the file,
+                //  and fed as an MP4's are: by the stream's pacer, by the clock, and not at all while nobody is watching
                 var ivf = IvfFile.Open(fileName);
                 rtspVideoTrack = ivf.FourCC switch
                 {
@@ -756,7 +759,7 @@ internal class RTSPServerWorker : BackgroundService
                     track.FeedInRawSamples((uint)unchecked(mediaFileReader.VideoRtpBaseTime + loopClock + ivf.Clock[index]), feed);
                 }
 
-                // past the last frame: round again, or of no shuffle the end of the stream
+                // past the last frame: loop again, or without Shuffle, end the stream
                 bool Wrap()
                 {
                     if (frameIndex < ivf.Frames.Count)
@@ -787,8 +790,8 @@ internal class RTSPServerWorker : BackgroundService
                         long now = (long)((mediaFileReader.Clock.Elapsed.TotalSeconds + PACING_LEAD_SECONDS) * IvfFile.VideoClock);
                         if (mediaFileReader.VideoIdle)
                         {
-                            // of a client again, where the clock plays now: the key frame before it fed at once, as the
-                            //  picture a client joining has, then on from the next key frame, at its time
+                            // a client is back: resume where the clock is playing now. The key frame before that point is
+                            //  fed at once, giving a joining client a picture, then playback goes on from the next key frame, at its time
                             mediaFileReader.VideoIdle = false;
                             loopClock = now / ivf.DurationClock * ivf.DurationClock;
                             int key = ivf.KeyFrameAtOrBefore(now - loopClock);
@@ -867,12 +870,12 @@ internal class RTSPServerWorker : BackgroundService
             _logger.LogInformation($"RTSP URL is rtsp://{hostName}:{port}/{mediaFileReader.StreamID} - authenticate as one of the configured users");
         }
 
-        // The streams' ticks of a few threads of their own, each of its share of the streams, and not of the thread pool: of
-        //  each track's tick queued to the pool each 10 ms, 2000 of 1000 streams, the pool's queue was never empty, and the
-        //  server's accepts and its answers to RTSP requests - of the pool too - waited behind it, of a busy machine seconds,
-        //  and a client's setup ran out of time. Of the streams, those a client came to, ticked until nobody watches and
-        //  their tracks are idle again; of the rest, nothing. Each idle to begin with, so its first client finds it where the
-        //  clock plays now.
+        // The streams are ticked by a few dedicated threads, each handling its share of the streams, not by the thread pool:
+        //  with each track's tick queued to the pool every 10 ms - 2000 ticks for 1000 streams - the pool's queue was never
+        //  empty, and the server's accepts and its answers to RTSP requests, which also run on the pool, waited behind it -
+        //  seconds on a busy machine - so a client's setup timed out. Only streams a client has come to are ticked, until
+        //  nobody watches and their tracks are idle again; the rest cost nothing. Each starts idle, so its first client
+        //  finds it where the clock is playing now.
         var pacers = new Pacer[Math.Max(2, Environment.ProcessorCount / 4)];
         for (int i = 0; i < pacers.Length; i++)
             pacers[i] = new Pacer();
@@ -893,8 +896,8 @@ internal class RTSPServerWorker : BackgroundService
         return Task.CompletedTask;
     }
 
-    // the units of a sample to its feed: of a list, by index - foreach of an IEnumerable boxed the list's enumerator, of
-    //  each sample of each track
+    // adds a sample's units to its feed: from a list, by index - foreach over an IEnumerable boxed the list's enumerator
+    //  for every sample of every track
     private static void AddUnits(List<ReadOnlyMemory<byte>> feed, IEnumerable<ArraySegment<byte>> units)
     {
         if (units is IReadOnlyList<ArraySegment<byte>> list)
@@ -907,7 +910,7 @@ internal class RTSPServerWorker : BackgroundService
             feed.Add(unit);
     }
 
-    // a thread's share of the streams, ticked each PACING_WAKE_MS: a tick late sends more, of the clock, and one early none
+    // one thread's share of the streams, ticked every PACING_WAKE_MS: going by the clock, a late tick sends more and an early one none
     private sealed class Pacer
     {
         private readonly List<MediaFileReader> _active = new List<MediaFileReader>();
@@ -929,15 +932,15 @@ internal class RTSPServerWorker : BackgroundService
             {
                 Thread.Sleep((int)PACING_WAKE_MS);
 
-                // of the samples a tick may send, PACING_MAX_PER_WAKE of each wake's worth of the time since the last pass, of
-                //  a second's worth at most: of a pass slower than a wake, of a machine short of processor, 4 of each pass were
+                // a tick may send PACING_MAX_PER_WAKE samples for each wake interval elapsed since the last pass, up to a
+                //  second's worth: when a pass took longer than one interval, on a machine short of CPU, a flat 4 per pass was
                 //  less than a track's own rate and its stream fell behind for good
                 long now = System.Diagnostics.Stopwatch.GetTimestamp();
                 double wakes = (now - last) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / PACING_WAKE_MS;
                 last = now;
                 int maxPerTick = PACING_MAX_PER_WAKE * (int)Math.Clamp(Math.Ceiling(wakes), 1, 1000 / PACING_WAKE_MS);
 
-                // of the lock only the list's copy: a client coming waits for no tick
+                // only the list copy is made under the lock, so an arriving client never waits for a tick
                 _ticking.Clear();
                 lock (_active)
                 {
@@ -964,10 +967,8 @@ internal class RTSPServerWorker : BackgroundService
         }
     }
 
-    // Returns the media (mdhd) timescale for the given track. This is the clock the sample PTS/DTS values are
-    //  expressed in, which (for fragmented MP4) is not necessarily the same as ITrack.Timescale.
     /// <summary>
-    /// The clock an audio track RTP timestamps are counted in, which for these codecs is the
+    /// The clock an audio track's RTP timestamps are counted in, which for these codecs is the
     /// sampling rate.
     /// </summary>
     private static int AudioRtpClockOf(ITrack audioTrack)
@@ -985,23 +986,6 @@ internal class RTSPServerWorker : BackgroundService
         }
     }
 
-
-    /// <summary>
-    /// Starts the file again, carrying the playout clock forward over the join.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Every track goes back to the beginning together, whichever of them ran out. They used to go
-    /// back one at a time, as each noticed its own end - so a file whose sound is longer than its
-    /// picture restarted the picture while the sound played on, and the two were that far apart
-    /// from then on, and further again every time round.
-    /// </para>
-    /// <para>
-    /// The offset advances by the furthest any track reached, so nothing is sent with a timestamp
-    /// it has already used. Whatever the longer track had left is not sent: a loop has to cut
-    /// somewhere, and cutting both tracks at the same instant is what keeps them together.
-    /// </para>
-    /// </remarks>
     /// <summary>
     /// How near the beginning of a file counts as the file having started again.
     /// </summary>
@@ -1018,7 +1002,7 @@ internal class RTSPServerWorker : BackgroundService
     /// </summary>
     /// <remarks>
     /// Shorter than either track's sample duration, so no sample waits on the wake-up rate, and
-    /// long enough that the thread pool is not woken for nothing. The exact figure does not
+    /// long enough that the pacer threads do not wake for nothing. The exact figure does not
     /// matter any more: what is sent is decided by the clock, so a wake-up that arrives late
     /// sends more and one that arrives early sends none.
     /// </remarks>
@@ -1053,10 +1037,11 @@ internal class RTSPServerWorker : BackgroundService
     /// </remarks>
     private const int PACING_MAX_PER_WAKE = 4;
 
-    // A track of no client since moved to where the clock says it plays now, of its timings rather than of reading it: the
-    //  times round the file since counted off, then its last sample at or before - of the picture, its last keyframe, so a
-    //  client joining has a picture at once, and the one after kept to read on at (MediaFileReader.VideoNextKeyFrame).
-    //  Its playout time, as the track's sent through, back.
+    // Moves a track that has had no client to where the clock says it should be playing now, using its sample timings
+    //  rather than reading through it: the loops through the file since then are counted off, then it seeks to its last
+    //  sample at or before that point - for the picture, its last keyframe, so a joining client has a picture at once,
+    //  with the keyframe after it kept to continue from (MediaFileReader.VideoNextKeyFrame).
+    //  Returns that playout time, to be used as the time the track has been sent through.
     private static double ResumeAtClock(MediaFileReader reader, VideoReader input, uint trackID, SampleTiming[] timings, uint timescale, bool keyFrame)
     {
         foreach (var timing in timings)
@@ -1080,7 +1065,7 @@ internal class RTSPServerWorker : BackgroundService
 
         if (keyFrame)
         {
-            // of none after it, the first of the next time round
+            // if there is none after it, the first keyframe of the next loop
             reader.VideoNextKeyFrame = timings.Length;
             for (int i = index + 1; i < timings.Length; i++)
             {
@@ -1098,6 +1083,22 @@ internal class RTSPServerWorker : BackgroundService
         return reader.LoopOffsetSeconds + seconds;
     }
 
+    /// <summary>
+    /// Starts the file again, carrying the playout clock forward over the join.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Every track goes back to the beginning together, whichever of them ran out. They used to go
+    /// back one at a time, as each noticed its own end - so a file whose sound is longer than its
+    /// picture restarted the picture while the sound played on, and the two were that far apart
+    /// from then on, and further again every time round.
+    /// </para>
+    /// <para>
+    /// The offset advances by the furthest any track reached, so nothing is sent with a timestamp
+    /// it has already used. Whatever the longer track had left is not sent: a loop has to cut
+    /// somewhere, and cutting both tracks at the same instant is what keeps them together.
+    /// </para>
+    /// </remarks>
     private static void StartFileAgain(MediaFileReader reader, Dictionary<uint, TrackContext> tracks)
     {
         reader.LoopOffsetSeconds += reader.FurthestSeconds;
@@ -1114,6 +1115,8 @@ internal class RTSPServerWorker : BackgroundService
         }
     }
 
+    // Returns the media (mdhd) timescale for the given track. This is the clock the sample PTS/DTS values are
+    //  expressed in, which (for fragmented MP4) is not necessarily the same as ITrack.Timescale.
     private static uint GetMediaTimescale(Container container, uint trackID)
     {
         foreach (var moov in container.Children.OfType<MovieBox>())

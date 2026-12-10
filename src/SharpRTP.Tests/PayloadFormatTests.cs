@@ -10,7 +10,7 @@ namespace SharpRTP.Tests
     {
         private static readonly byte[] Start = { 0, 0, 0, 1 };
 
-        // bytes of no start code in them: none of 0
+        // bytes with no start code in them: none is 0
         private static byte[] Data(int length, int seed)
         {
             var random = new Random(seed);
@@ -30,7 +30,7 @@ namespace SharpRTP.Tests
         internal static byte[] H265AccessUnit(int seed, int idr = 5000) =>
             Concat(Nal(new byte[] { 0x40, 0x01 }, 20, seed), Nal(new byte[] { 0x42, 0x01 }, 30, seed + 1), Nal(new byte[] { 0x44, 0x01 }, 6, seed + 2), Nal(new byte[] { 0x26, 0x01 }, idr, seed + 3));
 
-        // a temporal delimiter, a sequence header and a frame, each of its size field
+        // a temporal delimiter, a sequence header and a frame, each with its size field
         internal static byte[] Av1TemporalUnit(int seed, int frame = 5000)
         {
             var sequence = Data(11, seed);
@@ -47,7 +47,7 @@ namespace SharpRTP.Tests
             return Concat(new byte[] { 0x12, 0 }, new byte[] { 0x0A, (byte)sequence.Length }, sequence, new byte[] { 0x32 }, size.ToArray(), data);
         }
 
-        // the start of a key frame of VP9 - of profile 0, 8 bits, of 640x360 (VP9 6.2) - and of VP8, of 640x480 (RFC 6386 9.1)
+        // the start of a VP9 key frame - profile 0, 8 bits, 640x360 (VP9 6.2) - and of a VP8 one, 640x480 (RFC 6386 9.1)
         internal static readonly byte[] Vp9Key = { 0x82, 0x49, 0x83, 0x42, 0x00, 0x27, 0xF0, 0x16, 0x70 };
         internal static readonly byte[] Vp8Key = { 0x10, 0x02, 0x00, 0x9D, 0x01, 0x2A, 0x80, 0x02, 0xE0, 0x01 };
 
@@ -68,7 +68,7 @@ namespace SharpRTP.Tests
         [DataRow("AAL2-G726-32")]
         public void FramesComeBackAsTheyWereSent(string codec)
         {
-            // of video, of the smallest payloads too: of an OBU's header or a fragment's split across packets; audio's frames go whole
+            // for video, the smallest payloads too, where an OBU header or a fragment is split across packets; audio frames go whole
             bool video = codec is "H264" or "H265" or "AV1" or "VP9" or "VP8";
             foreach (int maxPayload in new[] { 16, 17, 18, 19, 20, 23, 31, 100, 1100, 1400 }.Where(m => video || m >= 100))
             {
@@ -122,8 +122,8 @@ namespace SharpRTP.Tests
             Assert.IsTrue(packets[last].Marker);
             packets.RemoveAt(last);
             var sink = Receive(codec, packets);
-            // of the gap, the next frame's start may be lost too: of H.264, H.265 and AV1, whose packets do not say where
-            // a frame starts, dropped as well; of VP8 and VP9, whose first packet of a frame says so, kept
+            // after the gap, the next frame's start may be lost too: H.264, H.265 and AV1 packets do not say where a frame
+            // starts, so that frame is dropped as well; VP8 and VP9 mark a frame's first packet, so it is kept
             bool startSaid = codec == "VP8" || codec == "VP9";
             Assert.AreEqual(startSaid ? 1 : 2, sink.Lost, codec);
             Assert.AreEqual(startSaid ? 2 : 1, sink.Frames.Count, codec);
@@ -157,10 +157,10 @@ namespace SharpRTP.Tests
             ushort seq = 100;
             // an AP: DONL, size, VPS; DOND, size, SPS
             depacketizer.Depacketize(Concat(new byte[] { 48 << 1, 1, 0, 7, 0, (byte)vps.Length }, vps, new byte[] { 1, 0, (byte)sps.Length }, sps), seq++, 0, false, sink);
-            // a NAL unit of DONL
+            // a single NAL unit with DONL
             var pps = new byte[] { 0x44, 0x01, 7 };
             depacketizer.Depacketize(Concat(pps.Take(2).ToArray(), new byte[] { 0, 9 }, pps.Skip(2).ToArray()), seq++, 0, false, sink);
-            // the IDR in FUs: DONL in the first alone
+            // the IDR in FUs: DONL only in the first
             depacketizer.Depacketize(Concat(new byte[] { 49 << 1, 1, 0x80 | 19, 0, 10 }, idr.Skip(2).Take(1500).ToArray()), seq++, 0, false, sink);
             depacketizer.Depacketize(Concat(new byte[] { 49 << 1, 1, 0x40 | 19 }, idr.Skip(1502).ToArray()), seq++, 0, true, sink);
             Assert.AreEqual(0, sink.Lost);
@@ -181,7 +181,7 @@ namespace SharpRTP.Tests
         [TestMethod]
         public void AVp9KeyFrameFirstPacketHasItsSize()
         {
-            // a key frame of profile 0, 8 bits, of 640x360 (VP9 6.2)
+            // a key frame: profile 0, 8 bits, 640x360 (VP9 6.2)
             var key = new byte[] { 0x82, 0x49, 0x83, 0x42, 0x00, 0x27, 0xF0, 0x16, 0x70 };
             var frame = Concat(key, Data(2000, 3));
             var packets = Send("VP9", new List<byte[]> { frame }, 1100);
@@ -249,7 +249,7 @@ namespace SharpRTP.Tests
             Assert.AreEqual(0, writer.Lost);
         }
 
-        // what is written, received at once
+        // each payload written is depacketized straight away
         private sealed class Relay : IRTPPayloadWriter, IRTPFrameSink
         {
             private readonly IRTPDepacketizer _depacketizer;
@@ -316,7 +316,7 @@ namespace SharpRTP.Tests
         {
             var depacketizer = RTPPayloadFormats.CreateDepacketizer(Format(codec));
             var sink = new Sink();
-            // the sequence numbers of the packets as sent, across their wrap: of one removed, a gap
+            // the packets' sequence numbers as sent, across their wrap: where one was removed, there is a gap
             foreach (var packet in packets)
                 depacketizer.Depacketize(packet.Payload, packet.Seq, packet.Timestamp, packet.Marker, sink);
             return sink;
