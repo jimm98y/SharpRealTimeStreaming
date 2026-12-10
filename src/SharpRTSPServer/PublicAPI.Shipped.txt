@@ -694,3 +694,5 @@ override SharpRTSPServer.PayloadFormatTrack.IsReady.get -> bool
 override SharpRTSPServer.PayloadFormatTrack.Kind.get -> SharpRTSPServer.TrackType
 override SharpRTSPServer.PayloadFormatTrack.PayloadType.get -> int
 override SharpRTSPServer.PayloadFormatTrack.PayloadType.set -> void
+static SharpRTSPServer.RtpPackets.PooledBuffersPerSize.get -> int
+static SharpRTSPServer.RtpPackets.PooledBuffersPerSize.set -> void

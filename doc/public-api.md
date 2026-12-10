@@ -46,18 +46,16 @@ rebuild and validates whatever binaries are already in `bin`.
 
 1. Move every line of each `PublicAPI.Unshipped.txt` into its `PublicAPI.Shipped.txt`, dropping
    the `*REMOVED*` lines together with the shipped lines they remove.
-2. Once the release is on nuget.org, set `PackageValidationBaselineVersion` to it, add one to
-   SharpRTP (which has had no release to compare with), and delete the `CompatibilitySuppressions.xml`
-   files: what they excused is in the baseline now.
+2. Once the release is on nuget.org, set `PackageValidationBaselineVersion` to it in each project,
+   and delete any `CompatibilitySuppressions.xml` files: what they excused is in the baseline now.
 
-## Against 0.8.2
+## Against 0.9.0
 
-SharpRTCP, SharpRTSPClient and SharpRTSPServer are compared with 0.8.2. One break is intended:
-SharpRTSPClient's `OpusPayload`, `VP9Payload` and `MarkerFramedPayload`, which the client no longer
-used once SharpRTP put payloads back together, are removed, and its `CompatibilitySuppressions.xml`
-excuses them (see [migration.md](migration.md#payloads-are-put-back-together-by-sharprtp)). SharpRTP is new in 0.9.0 and has no baseline
-until 0.9.0 is on nuget.org. What 0.8.0 had and is now done differently, such as `SharpRTSPServer.RTCPUtils`, is kept and
-marked obsolete rather than removed.
+All four packages are compared with 0.9.0, the last release, and none has a break to excuse.
+0.9.0 itself was compared with 0.8.2; it removed SharpRTSPClient's `OpusPayload`, `VP9Payload` and
+`MarkerFramedPayload`, which the client no longer used once SharpRTP put payloads back together (see
+[migration.md](migration.md#payloads-are-put-back-together-by-sharprtp)). What 0.8.0 had and is now done
+differently, such as `SharpRTSPServer.RTCPUtils`, is kept and marked obsolete rather than removed.
 
 Names keep the convention 0.8.0 had, acronyms in capitals (`RTSPClient`, `RTPStream`, `SSRC`), and
 SharpRTCP and SharpRTP follow it too (`RTCPUtilities`, `NTPTimestamp`, `RTPPayloadFormat`).

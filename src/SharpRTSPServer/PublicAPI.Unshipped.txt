@@ -1,2 +1,0 @@
-static SharpRTSPServer.RtpPackets.PooledBuffersPerSize.get -> int
-static SharpRTSPServer.RtpPackets.PooledBuffersPerSize.set -> void
