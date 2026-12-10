@@ -1205,6 +1205,11 @@ namespace SharpRTSPClient
                 }
 
                 _rtspSocket = null; // closed by rtspClient.Stop()
+
+                // A digest names the nonce of the connection it was made for, which the server has
+                // forgotten by the next one and may refuse without calling it stale. Connecting again
+                // authenticates from scratch.
+                _authentication = null;
             }
         }
 
@@ -3442,6 +3447,11 @@ namespace SharpRTSPClient
 
                 _rtspSocket = null; // closed by rtspClient.Stop()
                 _rtspSocketStatus = RtspStatus.WaitingToConnect;
+
+                // the next connection authenticates from scratch, as after StopClient: the probe
+                // that asks whether the session survived goes out bare and is answered with a
+                // challenge for the new connection
+                _authentication = null;
             }
         }
 
