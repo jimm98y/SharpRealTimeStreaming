@@ -26,31 +26,32 @@ using System.Collections.ObjectModel;
 namespace SharpRTP
 {
     /// <summary>
-    /// The payload formats of SharpRTP, of their encoding names of any case: of each a packetizer and a depacketizer made of
-    /// its <see cref="RTPPayloadFormat"/>, for it reads the fmtp.
+    /// The payload formats SharpRTP supports, keyed by encoding name in any case: for each, a packetizer and a
+    /// depacketizer created from its <see cref="RTPPayloadFormat"/>, since they read the fmtp.
     /// <list type="bullet">
-    /// <item>H264 (RFC 6184), H265 (RFC 7798) and H266 (RFC 9328): Annex B, in packet mode 1 - single NAL units, STAP-A and
-    /// AP, FU-A and FU; of H.265 and H.266, DONL received of sprop-max-don-diff or sprop-depack-buf-nalus.</item>
-    /// <item>AV1 (the RTP payload format of AV1, v1.0): temporal units of the low overhead bitstream format.</item>
-    /// <item>VP9 (RFC 9628) and VP8 (RFC 7741): frames, of a picture ID of 15 bits.</item>
-    /// <item>JPEG (RFC 2435): baseline JPEGs of 4:2:2 or 4:2:0 and the standard Huffman tables; received, of their
-    /// headers made anew.</item>
-    /// <item>MP4V-ES (RFC 6416): frames in pieces, framed of the marker.</item>
-    /// <item>vnd.onvif.metadata (ONVIF Streaming Specification): documents in pieces, framed of the marker - as is any
-    /// format of an application of no framing of its own, of its factory taken for its name.</item>
-    /// <item>mpeg4-generic (RFC 3640): access units of AAC, of the AU headers of the fmtp; of an ADTS header, sent of it;
-    /// one a packet, or more of <see cref="RTPPacketizerOptions.FramesPerPacket"/>.</item>
-    /// <item>AMR and AMR-WB (RFC 4867): frames of the storage format, octet-aligned or bandwidth-efficient.</item>
-    /// <item>MP2T (RFC 2250): transport packets of 188 bytes, as many in a packet as fit.</item>
-    /// <item>opus, PCMU, PCMA, G722, G726-16, -24, -32 and -40, and AAL2-G726-16, -24, -32 and -40: a frame a packet, as it
-    /// is - of AAL2-G726, its codewords packed from each octet's most significant bit (ITU-T I.366.2), not its least as
-    /// G726-* packs them (RFC 3551 4.5.4).</item>
+    /// <item>H264 (RFC 6184), H265 (RFC 7798) and H266 (RFC 9328): Annex B, in packetization mode 1 - single NAL units,
+    /// STAP-A and AP, FU-A and FU; for H.265 and H.266, DONL is accepted on receive when sprop-max-don-diff or
+    /// sprop-depack-buf-nalus is set.</item>
+    /// <item>AV1 (the RTP payload format of AV1, v1.0): temporal units in the low overhead bitstream format.</item>
+    /// <item>VP9 (RFC 9628) and VP8 (RFC 7741): frames, with a 15-bit picture ID.</item>
+    /// <item>JPEG (RFC 2435): baseline JPEGs in 4:2:2 or 4:2:0 with the standard Huffman tables; on receive, their
+    /// headers are rebuilt.</item>
+    /// <item>MP4V-ES (RFC 6416): frames split into pieces, framed by the marker.</item>
+    /// <item>vnd.onvif.metadata (ONVIF Streaming Specification): documents split into pieces, framed by the marker - as
+    /// can be any application format without framing of its own, by registering this factory under its name.</item>
+    /// <item>mpeg4-generic (RFC 3640): AAC access units, with the AU headers the fmtp describes; an ADTS header is
+    /// stripped before sending; one per packet, or more with <see cref="RTPPacketizerOptions.FramesPerPacket"/>.</item>
+    /// <item>AMR and AMR-WB (RFC 4867): frames in the storage format, octet-aligned or bandwidth-efficient.</item>
+    /// <item>MP2T (RFC 2250): 188-byte transport packets, as many per packet as fit.</item>
+    /// <item>opus, PCMU, PCMA, G722, G726-16, -24, -32 and -40, and AAL2-G726-16, -24, -32 and -40: one frame per packet,
+    /// as it is - for AAL2-G726, codewords are packed from each octet's most significant bit (ITU-T I.366.2), not from its
+    /// least significant bit as G726-* packs them (RFC 3551 4.5.4).</item>
     /// </list>
-    /// Every packet of audio is marked, each the end of what it carries, as ffmpeg marks them. Of video, a frame of a
-    /// packet lost is dropped and told of (<see cref="IRTPFrameSink.Lost"/>), and of VP8, VP9 and AV1 so is each before the
-    /// first key frame or sequence header; a frame larger than 16 MB is dropped. Of audio, a packet lost is no more than
-    /// its frames missing, of AAC an access unit of fragments dropped and told of. A caller keeps its own table to add or
-    /// replace formats: these are where it starts.
+    /// Every audio packet is marked as the end of what it carries, as ffmpeg marks them. For video, a frame with a lost
+    /// packet is dropped and reported (<see cref="IRTPFrameSink.Lost"/>), and for VP8, VP9 and AV1 so is every frame before
+    /// the first key frame or sequence header; a frame larger than 16 MB is dropped. For audio, a lost packet only means
+    /// its frames are missing; for AAC, an access unit sent in fragments is dropped and reported. A caller keeps its own
+    /// table to add or replace formats, starting from these.
     /// </summary>
     public static class RTPPayloadFormats
     {
@@ -114,13 +115,13 @@ namespace SharpRTP
                 ["AAL2-G726-40"] = format => new FramePacket(),
             });
 
-        /// <summary>The packetizers' factories, of their encoding names of any case: of a format and options, of none null.</summary>
+        /// <summary>The packetizer factories, keyed by encoding name in any case: each takes a format and options, which may be null.</summary>
         public static IReadOnlyDictionary<string, Func<RTPPayloadFormat, RTPPacketizerOptions, IRTPPacketizer>> Packetizers => _packetizers;
 
-        /// <summary>The depacketizers' factories, of their encoding names of any case.</summary>
+        /// <summary>The depacketizer factories, keyed by encoding name in any case.</summary>
         public static IReadOnlyDictionary<string, Func<RTPPayloadFormat, IRTPDepacketizer>> Depacketizers => _depacketizers;
 
-        /// <summary>A packetizer of a stream of the format, of the options - of none, the defaults; of a format SharpRTP has none of, null.</summary>
+        /// <summary>Creates a packetizer for a stream of the format, with the options (the defaults if null); null if SharpRTP does not support the format.</summary>
         public static IRTPPacketizer CreatePacketizer(RTPPayloadFormat format, RTPPacketizerOptions options = null)
         {
             if (format == null)
@@ -128,7 +129,7 @@ namespace SharpRTP
             return _packetizers.TryGetValue(format.Name, out var create) ? create(format, options) : null;
         }
 
-        /// <summary>A depacketizer of a source of the format; of a format SharpRTP has none of, null.</summary>
+        /// <summary>Creates a depacketizer for a source of the format; null if SharpRTP does not support the format.</summary>
         public static IRTPDepacketizer CreateDepacketizer(RTPPayloadFormat format)
         {
             if (format == null)
@@ -136,7 +137,7 @@ namespace SharpRTP
             return _depacketizers.TryGetValue(format.Name, out var create) ? create(format) : null;
         }
 
-        // a frame a packet, marked: the end of what it carries
+        // one frame per packet, marked as the end of what it carries
         private sealed class FramePacketizer : IRTPPacketizer
         {
             internal static readonly FramePacketizer Instance = new FramePacketizer();
@@ -146,7 +147,7 @@ namespace SharpRTP
             public bool IsKeyFrame(ReadOnlySpan<byte> frame) => true;
         }
 
-        // a packet a frame: its payload, copied, for the sink is given a buffer - of one of each source
+        // each packet is one frame: its payload is copied, because the sink is given a buffer - one per source
         private sealed class FramePacket : IRTPDepacketizer
         {
             private byte[] _buffer = new byte[1500];
@@ -162,7 +163,7 @@ namespace SharpRTP
             }
         }
 
-        // of a depacketizer of access units: each whole, and each dropped - of a test of key frames, each before the first
+        // wraps a depacketizer of access units: reports each complete one and each dropped one - and, given a key frame test, drops each before the first key frame
         internal sealed class AccessUnits : IRTPDepacketizer, IRTPHeaderExtensionReader
         {
             private readonly IFrameDepacketizer _depacketizer;
@@ -185,7 +186,7 @@ namespace SharpRTP
                 bool lost = _depacketizer.Dropped != dropped;
                 if (state == AccessUnitState.Complete && !_keyed && !(_keyed = _keyFrame(_depacketizer.Buffer.AsSpan(0, _depacketizer.Length))))
                 {
-                    // of no key frame yet: a frame of nothing to decode it of
+                    // no key frame yet: there is nothing to decode this frame from
                     state = AccessUnitState.Lost;
                     lost = true;
                 }
@@ -199,37 +200,37 @@ namespace SharpRTP
         }
     }
 
-    /// <summary>Whether a frame is one a decoder could start on.</summary>
+    /// <summary>Whether a decoder could start on a frame.</summary>
     internal delegate bool KeyFrameTest(ReadOnlySpan<byte> frame);
 
-    /// <summary>A depacketizer of access units, of its buffer and its count of those dropped: of <see cref="RTPPayloadFormats.AccessUnits"/>.</summary>
+    /// <summary>A depacketizer of access units, exposing its buffer and its count of dropped units: used by <see cref="RTPPayloadFormats.AccessUnits"/>.</summary>
     internal interface IFrameDepacketizer
     {
         AccessUnitState Add(ReadOnlySpan<byte> payload, ushort sequenceNumber, uint timestamp, bool marker);
 
-        /// <summary>The last frame made whole, its first <see cref="Length"/> bytes.</summary>
+        /// <summary>The last completed frame, in its first <see cref="Length"/> bytes.</summary>
         byte[] Buffer { get; }
 
         int Length { get; }
 
-        /// <summary>The frames dropped so far, of packets lost.</summary>
+        /// <summary>The frames dropped so far because of lost packets.</summary>
         int Dropped { get; }
     }
 
-    /// <summary>What a depacketizer of access units made of a packet.</summary>
+    /// <summary>What an access unit depacketizer did with a packet.</summary>
     internal enum AccessUnitState
     {
-        /// <summary>Of an access unit not yet whole.</summary>
+        /// <summary>The access unit is not yet complete.</summary>
         Incomplete,
-        /// <summary>An access unit whole: in the depacketizer's Buffer, of its Length bytes.</summary>
+        /// <summary>A complete access unit: in the depacketizer's Buffer, Length bytes long.</summary>
         Complete,
-        /// <summary>An access unit dropped, a packet of it lost.</summary>
+        /// <summary>An access unit dropped because one of its packets was lost.</summary>
         Lost,
     }
 
     /// <summary>
-    /// The access unit a depacketizer puts together, of packets in order: one of a timestamp each, whole of its marker; of a
-    /// gap of sequence numbers, or of the next timestamp before the marker, dropped.
+    /// The access unit a depacketizer assembles from packets in order: one per timestamp, complete at its marker; dropped
+    /// on a gap in sequence numbers, or if the next timestamp arrives before the marker.
     /// </summary>
     internal sealed class AccessUnitBuffer
     {
@@ -237,25 +238,25 @@ namespace SharpRTP
         private ushort _sequence;
         private uint _timestamp;
 
-        /// <summary>The largest access unit taken: of one larger, its bytes are not kept, and it is dropped.</summary>
+        /// <summary>The largest access unit accepted: the bytes of a larger one are not kept, and it is dropped.</summary>
         internal const int MaxLength = 16 * 1024 * 1024;
 
         internal byte[] Buffer = new byte[64 * 1024];
         internal int Length;
-        /// <summary>Of a packet lost or one not understood: the access unit to be dropped at its marker.</summary>
+        /// <summary>Set when a packet was lost or not understood: the access unit is dropped at its marker.</summary>
         internal bool Broken;
-        /// <summary>The access units dropped so far: of one dropped as the next began too, which no state of a packet says.</summary>
+        /// <summary>The access units dropped so far, including one dropped when the next began, which no packet's state reports.</summary>
         internal int Dropped;
 
-        /// <summary>A packet come: of a new access unit, the buffer emptied, <paramref name="begun"/>.</summary>
-        /// <returns><see cref="AccessUnitState.Lost"/> where the last access unit's marker never came.</returns>
+        /// <summary>Called when a packet arrives: if it starts a new access unit, the buffer is emptied and <paramref name="begun"/> is true.</summary>
+        /// <returns><see cref="AccessUnitState.Lost"/> if the last access unit's marker never came.</returns>
         internal AccessUnitState Begin(ushort sequenceNumber, uint timestamp, out bool begun)
         {
             var state = AccessUnitState.Incomplete;
             bool gap = _started && sequenceNumber != (ushort)(_sequence + 1);
             if (_open && timestamp != _timestamp)
             {
-                // the next access unit before the last one's marker: the last one dropped
+                // the next access unit began before the last one's marker: drop the last one
                 state = AccessUnitState.Lost;
                 _open = false;
                 Dropped++;
@@ -274,7 +275,7 @@ namespace SharpRTP
             return state;
         }
 
-        /// <summary>The packet's content added: of its marker, the access unit whole, or dropped.</summary>
+        /// <summary>Called once the packet's content is added: at its marker, the access unit is complete, or dropped.</summary>
         internal AccessUnitState End(AccessUnitState state, bool marker)
         {
             if (!marker)
@@ -288,12 +289,12 @@ namespace SharpRTP
             return AccessUnitState.Complete;
         }
 
-        /// <summary>The next <paramref name="count"/> bytes of the access unit, to be written.</summary>
+        /// <summary>Reserves the next <paramref name="count"/> bytes of the access unit, to be written.</summary>
         internal Span<byte> Reserve(int count)
         {
             if (Length + count > MaxLength)
             {
-                // of an access unit larger than any of a stream: of a marker lost of a stream of no timestamps, of junk
+                // an access unit larger than any real stream has: a lost marker in a stream whose timestamps don't change, or junk
                 Broken = true;
                 Length = 0;
             }
@@ -307,13 +308,13 @@ namespace SharpRTP
         internal void Append(ReadOnlySpan<byte> data) => data.CopyTo(Reserve(data.Length));
     }
 
-    /// <summary>The buffer of a packetizer's packets, of the size the writer asks for: grown of a larger, never per frame.</summary>
+    /// <summary>The buffer for a packetizer's packets, sized as the writer asks: grown when a writer asks for more, never allocated per frame.</summary>
     internal static class PacketBuffer
     {
-        /// <summary>The smallest payload a packetizer takes: of less, no room for a payload descriptor and data.</summary>
+        /// <summary>The smallest payload a packetizer accepts: with less, there is no room for a payload descriptor and data.</summary>
         internal const int MinPayload = 16;
 
-        /// <summary>The writer's largest payload, the buffer of at least its size.</summary>
+        /// <summary>Returns the writer's largest payload, making sure the buffer is at least that large.</summary>
         internal static int Ensure(ref byte[] buffer, IRTPPayloadWriter writer)
         {
             if (writer == null)
@@ -327,8 +328,8 @@ namespace SharpRTP
         }
 
         /// <summary>
-        /// A payload of a payload format's header, its first bytes of the packet buffer, and data: of a writer that takes
-        /// them apart, given so, of no copy here; of another, the data copied after the header.
+        /// Writes a payload made of a payload format's header, in the first bytes of the packet buffer, and data: a writer
+        /// that accepts them separately gets them so, with no copy here; otherwise the data is copied after the header.
         /// </summary>
         internal static bool Write(IRTPPayloadWriter writer, byte[] packet, int header, ReadOnlySpan<byte> data, uint timestamp, bool marker)
         {

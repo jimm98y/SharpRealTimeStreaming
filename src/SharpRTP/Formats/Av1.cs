@@ -25,9 +25,10 @@ using System.Collections.Generic;
 namespace SharpRTP
 {
     /// <summary>
-    /// The temporal units of a track of AV1 sent (the RTP payload format of AV1, v1.0): of the low overhead bitstream
-    /// format, each OBU of its size field, as an encoder makes them. Of <see cref="ObuPacketizer"/>: temporal delimiters,
-    /// tile lists and padding are not sent; the first packet of a temporal unit of a sequence header has N.
+    /// Sends the temporal units of an AV1 track (the RTP payload format of AV1, v1.0), given in the low overhead
+    /// bitstream format, each OBU with its size field, as an encoder produces them. Built on
+    /// <see cref="ObuPacketizer"/>: temporal delimiters, tile lists and padding are not sent; the first packet of a
+    /// temporal unit containing a sequence header has the N bit set.
     /// </summary>
     internal sealed class Av1Packetizer : ObuPacketizer
     {
@@ -40,7 +41,7 @@ namespace SharpRTP
 
         private protected override bool StartsSequence(int type) => type == Av1.SequenceHeader;
 
-        // of obu_has_size_field cleared
+        // the OBU header with obu_has_size_field cleared
         private protected override int ElementHeader(ReadOnlySpan<byte> obu, Span<byte> header)
         {
             if (obu.Length == 0)
@@ -55,14 +56,14 @@ namespace SharpRTP
     }
 
     /// <summary>
-    /// The temporal units of the packets of a track of AV1 (the RTP payload format of AV1, v1.0), of the low overhead
-    /// bitstream format a decoder takes: a temporal delimiter first, then each OBU of its size field. Of <see cref="ObuDepacketizer"/>.
+    /// Reassembles the temporal units from the packets of an AV1 track (the RTP payload format of AV1, v1.0), in the low
+    /// overhead bitstream format a decoder accepts: a temporal delimiter first, then each OBU with its size field. Built on <see cref="ObuDepacketizer"/>.
     /// </summary>
     internal sealed class Av1Depacketizer : ObuDepacketizer
     {
         private protected override bool IsTemporalDelimiter(byte first) => Av1.Type(first) == Av1.TemporalDelimiter;
 
-        // its header, of a size field, and its size of 0
+        // its header, with a size field, and a size of 0
         private protected override ReadOnlySpan<byte> TemporalDelimiter => new byte[] { Av1.TemporalDelimiter << 3 | Av1.HasSizeField, 0 };
 
         private protected override int HeaderLength(byte first) => Av1.HeaderLength(first);
@@ -73,19 +74,19 @@ namespace SharpRTP
     }
 
     /// <summary>
-    /// The OBUs of AV1 (AV1 5.3): of a header of a forbidden bit, the type of 4 bits, obu_extension_flag, obu_has_size_field
-    /// and a reserved bit, then of the extension a byte of temporal and spatial ids; of the size field, its payload's size of leb128.
+    /// AV1 OBUs (AV1 5.3): a header of a forbidden bit, a 4-bit type, obu_extension_flag, obu_has_size_field and a
+    /// reserved bit, then with the extension a byte of temporal and spatial ids; with the size field, the payload size as leb128.
     /// </summary>
     public static class Av1
     {
         /// <summary>
-        /// The OBUs of a temporal unit of the low overhead bitstream format - a frame of the AV1 depacketizer - each of its
-        /// header and size field, added to <paramref name="obus"/> as slices of the temporal unit: nothing copied. An OBU
-        /// of no size field is taken to run to the end.
+        /// Splits a temporal unit in the low overhead bitstream format - a frame from the AV1 depacketizer - into its
+        /// OBUs, each with its header and size field, and adds them to <paramref name="obus"/> as slices of the temporal
+        /// unit: nothing is copied. An OBU without a size field is assumed to run to the end.
         /// </summary>
         /// <param name="temporalUnit">The temporal unit.</param>
         /// <param name="obus">Where its OBUs are added, in order.</param>
-        /// <param name="temporalDelimiter">Whether its temporal delimiter is added too: of false, it is left out.</param>
+        /// <param name="temporalDelimiter">Whether its temporal delimiter is added too: if false, it is left out.</param>
         public static void Split(ReadOnlyMemory<byte> temporalUnit, ICollection<ReadOnlyMemory<byte>> obus, bool temporalDelimiter = false)
         {
             if (obus == null)
@@ -103,16 +104,16 @@ namespace SharpRTP
         internal const int TileList = 8;
         internal const int Padding = 15;
 
-        /// <summary>obu_has_size_field, of the header's first byte.</summary>
+        /// <summary>obu_has_size_field, in the header's first byte.</summary>
         internal const int HasSizeField = 0x02;
 
-        /// <summary>The type of an OBU, of the first byte of its header.</summary>
+        /// <summary>The type of an OBU, from the first byte of its header.</summary>
         internal static int Type(byte first) => (first >> 3) & 0x0F;
 
-        /// <summary>The bytes of an OBU's header, of its first byte: of obu_extension_flag, 2.</summary>
+        /// <summary>The length of an OBU's header in bytes, from its first byte: 2 with obu_extension_flag, otherwise 1.</summary>
         internal static int HeaderLength(byte first) => (first & 0x04) != 0 ? 2 : 1;
 
-        /// <summary>Whether a temporal unit of the low overhead bitstream format has a sequence header: one a decoder could start on.</summary>
+        /// <summary>Whether a temporal unit in the low overhead bitstream format has a sequence header, so a decoder could start on it.</summary>
         internal static bool IsKeyFrame(ReadOnlySpan<byte> temporalUnit)
         {
             for (int offset = 0; NextObu(temporalUnit, ref offset, out int type, out _, out _);)
@@ -124,8 +125,8 @@ namespace SharpRTP
         }
 
         /// <summary>
-        /// The OBU at <paramref name="offset"/> of the low overhead bitstream format: its type, where it starts and where
-        /// its payload does; the offset moved past it. Of an OBU of no size field, the rest of the data.
+        /// Reads the OBU at <paramref name="offset"/> in the low overhead bitstream format: its type, where it starts and
+        /// where its payload starts, and moves the offset past it. An OBU without a size field takes the rest of the data.
         /// </summary>
         internal static bool NextObu(ReadOnlySpan<byte> data, ref int offset, out int type, out int start, out int payload)
         {

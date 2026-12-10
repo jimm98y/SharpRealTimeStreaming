@@ -26,14 +26,14 @@ using System.Collections.Generic;
 namespace SharpRTSPServer.Tests
 {
     /// <summary>
-    /// The spare buffers kept of the packets of every stream, of <see cref="RtpPackets.PooledBuffersPerSize"/>: a swing of
-    /// the buffers lent out within it costs nothing, past it the difference is made again.
+    /// The spare buffers kept for the packets of every stream, set by <see cref="RtpPackets.PooledBuffersPerSize"/>: a swing
+    /// in the buffers lent out that stays within it costs nothing; beyond it, the difference is allocated again.
     /// </summary>
     [TestClass]
-    [DoNotParallelize] // the pool is the process's, and the test sets its size
+    [DoNotParallelize] // the pool is shared by the whole process, and the test sets its size
     public sealed class RtpPacketsPoolTests
     {
-        // of frames of 30 packets each: of 100 of them, 3000 buffers out at once
+        // frames of 30 packets each: with 100 of them, 3000 buffers are out at once
         private const int FRAMES = 100;
         private const int PACKETS_A_FRAME = 30;
 
@@ -63,11 +63,11 @@ namespace SharpRTSPServer.Tests
                 RtpPackets.PooledBuffersPerSize = 4096;
                 Assert.AreEqual(4096, RtpPackets.PooledBuffersPerSize);
                 LendAndGiveBack();
-                // the list of the frames held aside, the buffers and frames of the pool's
+                // only the list holding the frames aside is allocated; the buffers and frames come from the pool
                 Assert.IsLessThan(2048L, LendAndGiveBack(), "of 3000 buffers lent again, of 4096 kept");
 
-                // of fewer kept than lent: of 1000 of 2 KB kept and, once none, 1000 of the next size up, 4 KB - the rest,
-                //  1000, made again, 2 KB each
+                // fewer kept than lent: the 1000 kept 2 KB buffers go first, then, once none is left, 1000 of the
+                // next size up (4 KB); the remaining 1000 are allocated again, 2 KB each
                 RtpPackets.PooledBuffersPerSize = 1000;
                 LendAndGiveBack();
                 long again = LendAndGiveBack();

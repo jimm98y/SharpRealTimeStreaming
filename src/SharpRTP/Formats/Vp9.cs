@@ -24,10 +24,10 @@ using System;
 namespace SharpRTP
 {
     /// <summary>
-    /// The frames of a track of VP9 sent (RFC 9628), of one spatial layer, in non-flexible mode: each packet of a
-    /// payload descriptor of a picture ID of 15 bits, B on a frame's first packet, E on its last, P on a frame not a key
-    /// frame; a key frame's first of the scalability structure, of its size. The last packet is marked. A superframe goes
-    /// as it is, one frame. Of one buffer reused: sending allocates nothing.
+    /// Sends the frames of a VP9 track (RFC 9628) with one spatial layer, in non-flexible mode: each packet has a payload
+    /// descriptor with a 15-bit picture ID, B on a frame's first packet, E on its last, and P on frames that are not key
+    /// frames; a key frame's first packet carries the scalability structure with the frame size. The last packet is
+    /// marked. A superframe is sent as it is, as one frame. One buffer is reused, so sending allocates nothing.
     /// </summary>
     internal sealed class Vp9Packetizer : IRTPPacketizer
     {
@@ -36,7 +36,7 @@ namespace SharpRTP
         private int _pictureId = new Random().Next(0x8000);
 
         /// <summary>Sends a frame, or a superframe, at its RTP timestamp.</summary>
-        /// <returns>False where the writer did not send a packet of it.</returns>
+        /// <returns>False if the writer failed to send any of its packets.</returns>
         public bool Packetize(ReadOnlySpan<byte> frame, uint timestamp, IRTPPayloadWriter writer)
         {
             _maxPayload = PacketBuffer.Ensure(ref _packet, writer);
@@ -49,14 +49,14 @@ namespace SharpRTP
             {
                 bool first = offset == 0;
                 bool scalability = first && key && width > 0;
-                // I, P, B, then the picture ID of 15 bits (M); of a key frame's first, V and the scalability structure
+                // I, P, B, then the 15-bit picture ID (M); on a key frame's first packet, V and the scalability structure
                 int length = 3;
                 _packet[0] = (byte)(0x80 | (key ? 0 : 0x40) | (first ? 0x08 : 0) | (scalability ? 0x02 : 0));
                 _packet[1] = (byte)(0x80 | (_pictureId >> 8));
                 _packet[2] = (byte)_pictureId;
                 if (scalability)
                 {
-                    // N_S of one spatial layer, Y: its size; no G
+                    // N_S for one spatial layer, Y with its size; no G
                     _packet[length++] = 0x10;
                     _packet[length++] = (byte)(width >> 8);
                     _packet[length++] = (byte)width;
@@ -78,25 +78,25 @@ namespace SharpRTP
     }
 
     /// <summary>
-    /// The frames of the packets of a track of VP9 (RFC 9628), of one spatial layer: each the payloads of its packets, of
-    /// their payload descriptors, from B to the marker. One of a packet lost - a gap of sequence numbers, a marker missed,
-    /// a first packet of no B - is dropped whole.
+    /// Reassembles the frames from the packets of a VP9 track (RFC 9628) with one spatial layer: each frame is the
+    /// payloads of its packets, without their payload descriptors, from B to the marker. A frame with a lost packet - a
+    /// gap in sequence numbers, a missed marker, a first packet without B - is dropped whole.
     /// </summary>
     internal sealed class Vp9Depacketizer : IFrameDepacketizer
     {
         private readonly AccessUnitBuffer _unit = new AccessUnitBuffer();
         private bool _begun;
 
-        /// <summary>The last frame made whole, its first <see cref="Length"/> bytes; reused for the next.</summary>
+        /// <summary>The last completed frame, in its first <see cref="Length"/> bytes; reused for the next.</summary>
         public byte[] Buffer => _unit.Buffer;
 
-        /// <summary>The bytes of the frame in <see cref="Buffer"/>.</summary>
+        /// <summary>The length in bytes of the frame in <see cref="Buffer"/>.</summary>
         public int Length => _unit.Length;
 
         /// <summary>The temporal units, or frames, dropped so far.</summary>
         public int Dropped => _unit.Dropped;
 
-        /// <summary>A packet's payload, of its sequence number, timestamp and marker.</summary>
+        /// <summary>Adds a packet's payload, with its sequence number, timestamp and marker.</summary>
         public AccessUnitState Add(ReadOnlySpan<byte> payload, ushort sequenceNumber, uint timestamp, bool marker)
         {
             var state = _unit.Begin(sequenceNumber, timestamp, out bool begun);
@@ -109,7 +109,7 @@ namespace SharpRTP
             }
             else
             {
-                // B of a picture's first packet: its start - of a gap before it, packets of the picture before it lost, not of this
+                // B on a picture's first packet: its start - a gap before it means packets of the previous picture were lost, not of this one
                 bool b = (payload[0] & 0x08) != 0;
                 if (b && begun)
                 {
@@ -121,7 +121,7 @@ namespace SharpRTP
                     _begun = true;
                 }
                 else if (!_begun)
-                    _unit.Broken = true; // of a frame whose start was lost
+                    _unit.Broken = true; // part of a frame whose start was lost
                 _unit.Append(payload.Slice(header));
             }
             return _unit.End(state, marker);
@@ -130,7 +130,7 @@ namespace SharpRTP
 
     internal static class Vp9
     {
-        /// <summary>The length of a payload descriptor (RFC 9628 4.2), or -1 of one cut short.</summary>
+        /// <summary>The length of a payload descriptor (RFC 9628 4.2), or -1 if it is cut short.</summary>
         internal static int DescriptorLength(ReadOnlySpan<byte> payload)
         {
             if (payload.Length < 1)
@@ -145,10 +145,10 @@ namespace SharpRTP
                 n += (payload[n] & 0x80) != 0 ? 2 : 1;
             }
             if (l)
-                n += f ? 1 : 2; // the layer indices, of TL0PICIDX in non-flexible mode
+                n += f ? 1 : 2; // the layer indices, plus TL0PICIDX in non-flexible mode
             if (f && p)
             {
-                // P_DIFF, of N: up to 3
+                // P_DIFF, continued while N is set: up to 3
                 for (int k = 0; k < 3; k++)
                 {
                     if (n >= payload.Length)
@@ -181,10 +181,10 @@ namespace SharpRTP
             return n <= payload.Length ? n : -1;
         }
 
-        /// <summary>Whether a frame - of a superframe, its first, of the lowest spatial layer - is a key frame (VP9 6.2).</summary>
+        /// <summary>Whether a frame - for a superframe, its first frame, in the lowest spatial layer - is a key frame (VP9 6.2).</summary>
         internal static bool IsKeyFrame(ReadOnlySpan<byte> frame) => TryReadKeyFrame(frame, out _, out _);
 
-        /// <summary>Whether a frame - of a superframe, its first - is a key frame (VP9 6.2), and of one, its size.</summary>
+        /// <summary>Whether a frame - for a superframe, its first frame - is a key frame (VP9 6.2), and if so, its size.</summary>
         internal static bool TryReadKeyFrame(ReadOnlySpan<byte> frame, out int width, out int height)
         {
             width = height = 0;

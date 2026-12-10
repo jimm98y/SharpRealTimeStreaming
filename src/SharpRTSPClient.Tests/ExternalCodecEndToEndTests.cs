@@ -31,9 +31,9 @@ using SharpRTSPServer;
 namespace SharpRTSPClient.Tests
 {
     /// <summary>
-    /// A codec SharpRTP knows nothing of, "X-SAMPLE", its RTP payload format made up here: a payload header of a byte - S
-    /// (0x80) on a frame's first packet, E (0x40) on its last - then the frame's bytes, as many as fit; the last packet
-    /// marked. A frame of a first byte of 'K' is a key frame.
+    /// A codec SharpRTP knows nothing about, "X-SAMPLE", with an RTP payload format made up here: a one-byte payload header -
+    /// S (0x80) on a frame's first packet, E (0x40) on its last - then as many of the frame's bytes as fit; the last packet
+    /// is marked. A frame whose first byte is 'K' is a key frame.
     /// </summary>
     internal sealed class SamplePacketizer : IRTPPacketizer
     {
@@ -92,9 +92,9 @@ namespace SharpRTSPClient.Tests
     }
 
     /// <summary>
-    /// A codec added from outside SharpRTP, sent and received over RTSP as a PeerConnection sends and receives one: of the
-    /// server's <see cref="RTSPServer.Packetizers"/> and a <see cref="PayloadFormatTrack"/> of its name, and of the client's
-    /// <see cref="RTSPClient.Depacketizers"/>. A codec of SharpRTP replaced the same way.
+    /// A codec added from outside SharpRTP, sent and received over RTSP the way a PeerConnection sends and receives one:
+    /// through the server's <see cref="RTSPServer.Packetizers"/> and a <see cref="PayloadFormatTrack"/> with its name, and
+    /// the client's <see cref="RTSPClient.Depacketizers"/>. One of SharpRTP's own codecs is replaced the same way.
     /// </summary>
     [TestClass]
     public sealed class ExternalCodecEndToEndTests
@@ -116,7 +116,7 @@ namespace SharpRTSPClient.Tests
             return frame;
         }
 
-        /// <summary>The frames the client hands out of a track fed the frames, each fed until the first arrives; and the codec it reports.</summary>
+        /// <summary>The frames the client hands out when the track is fed the given frames, the first one repeatedly until it arrives; and the codec the client reports.</summary>
         private static (List<byte[]> Frames, string Codec) Play(RTSPServer server, ITrack track, RTSPClient client, int port, IReadOnlyList<byte[]> frames, uint step)
         {
             server.AddStreamSource(new RTSPStreamSource("stream1", track));
@@ -144,7 +144,7 @@ namespace SharpRTSPClient.Tests
                 timestamp += step;
                 track.FeedInRawSamples(timestamp, new List<ReadOnlyMemory<byte>> { frame });
             }
-            // the first frame until the client has one, then each
+            // feed the first frame until the client has one, then each of the others
             for (int i = 0; i < 250; i++)
             {
                 lock (received)
@@ -185,7 +185,7 @@ namespace SharpRTSPClient.Tests
             using var client = new RTSPClient { AcceptTrack = offer => true };
             client.Depacketizers["X-SAMPLE"] = format => new SampleDepacketizer();
 
-            // a key frame of many packets, then frames of one
+            // a key frame that takes many packets, then frames that fit in one
             var frames = new[] { Frame('K', 10_000, 1), Frame('P', 300, 2), Frame('P', 1, 3) };
             var track = new PayloadFormatTrack(kind, new RTPPayloadFormat("X-SAMPLE", 90000), 100);
             var (received, codec) = Play(server, track, client, port, frames, 3000);
@@ -217,7 +217,7 @@ namespace SharpRTSPClient.Tests
             Assert.AreEqual(0, tracks, "no track of a codec the client cannot read");
         }
 
-        /// <summary>SharpRTP's depacketizer of a codec, told of each payload.</summary>
+        /// <summary>Wraps SharpRTP's depacketizer for a codec and reports each payload it is given.</summary>
         private sealed class CountingDepacketizer : IRTPDepacketizer
         {
             private readonly IRTPDepacketizer _inner;

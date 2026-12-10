@@ -206,9 +206,6 @@ namespace SharpRTSPServer
         public const int DEFAULT_MAX_CONNECTIONS = 100;
 
         /// <summary>
-        /// Default value of <see cref="RtpPortRangeStart"/>.
-        /// </summary>
-        /// <summary>
         /// Default value of <see cref="MulticastPortRangeStart"/>.
         /// </summary>
         public const int DEFAULT_MULTICAST_PORT_RANGE_START = 52000;
@@ -218,6 +215,9 @@ namespace SharpRTSPServer
         /// </summary>
         public const int DEFAULT_MULTICAST_PORT_RANGE_END = 52500;
 
+        /// <summary>
+        /// Default value of <see cref="RtpPortRangeStart"/>.
+        /// </summary>
         public const int DEFAULT_RTP_PORT_RANGE_START = 50000;
 
         /// <summary>
@@ -672,8 +672,8 @@ namespace SharpRTSPServer
         /// </summary>
         private readonly List<RTSPStreamSource> StreamSources = new List<RTSPStreamSource>();
 
-        // StreamSources by ID as of its last change, of the frames to find their stream without the lock and without a search
-        //  of every stream: of 1000 streams, every frame of each compared up to 1000 IDs under the lock all of them take
+        // StreamSources by ID as of its last change, so that frames find their stream without the lock and without searching
+        //  every stream: with 1000 streams, every frame compared up to 1000 IDs under a lock that all of them took
         private volatile Dictionary<string, RTSPStreamSource> _streamsById = new Dictionary<string, RTSPStreamSource>();
 
         /// <summary>
@@ -1219,9 +1219,9 @@ namespace SharpRTSPServer
                     // Wait for an incoming TCP Connection
                     if (_serverListener.GetType() == typeof(RtspListenSocket))
                     {
-                        // of plain TCP, its listen socket's accept made here, the same - of the client kept, whose socket
-                        //  the back-pressure of a client that stops reading asks before each frame, of every target: of
-                        //  .NET Framework, the transport's stream's socket is not to be had
+                        // For plain TCP, the listen socket's accept is done here instead, to the same effect, so that the
+                        //  client is kept and its socket can be asked before each frame whether a client that stopped
+                        //  reading is pushing back, on every target: on .NET Framework the transport's stream does not expose its socket
                         TcpClient tcpClient = await AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
                         rtspSocket = new RtspTcpTransport(tcpClient);
                         acceptedSocket = tcpClient.Client;
@@ -1321,7 +1321,7 @@ namespace SharpRTSPServer
                 // Registering is the server's own bookkeeping, and it takes the connection list lock
                 // that the media path holds too. Timing it would drop a blameless client whenever the
                 // server itself was busy, so it happens after the clock has stopped.
-                // of the socket it was made of: of .NET Framework, its stream's is not to be had
+                // Pass the socket it was built on: on .NET Framework the stream does not expose it
                 AdmitConnection(await handshake.ConfigureAwait(false), tcpClient.Client);
             }
             catch (Exception ex)
@@ -1386,8 +1386,8 @@ namespace SharpRTSPServer
 
         /// <summary>
         /// Puts a freshly accepted connection on the books, and hands back the listener to start, or
-        /// null if the server is already full and the connection has been let go. <paramref name="socket"/>, of one the
-        /// server made the transport of, the socket it is of.
+        /// null if the server is already full and the connection has been let go. <paramref name="socket"/> is, when the
+        /// server built the transport itself, the socket the transport was built on.
         /// </summary>
         private RtspListener RegisterConnection(IRtspTransport rtspSocket, Socket socket = null)
         {
@@ -1419,7 +1419,7 @@ namespace SharpRTSPServer
 
             candidate.Outbound.NeedsKeyFrame = () => OnKeyFrameNeeded(candidate);
             candidate.Outbound.IsReady = () => candidate.Play;
-            // of TCP, its socket - the one the server accepted - asked before each frame written; of TLS and HTTP, as before
+            // For TCP, the socket the server accepted is asked before each frame is written; TLS and HTTP behave as before
             if (rtspSocket.GetType() != typeof(RtspTcpTransport))
                 socket = null;
             if (socket != null)
@@ -1432,7 +1432,7 @@ namespace SharpRTSPServer
                     }
                     catch (Exception)
                     {
-                        // closed: the write finds it so, as it did
+                        // closed: the write will find that out, as it did before
                         return true;
                     }
                 };
@@ -1682,7 +1682,7 @@ namespace SharpRTSPServer
             }
             catch (IOException ex)
             {
-                // the client is gone: nobody to answer, and of many leaving at once not an error each
+                // the client is gone: there is nobody to answer, and when many leave at once each one is not an error
                 _logger.LogDebug(ex, "The client {remoteEndPoint} left before its RTSP request was answered", listener.RemoteEndPoint);
             }
             catch (Exception ex)
@@ -2423,9 +2423,9 @@ namespace SharpRTSPServer
                     DataChannel = transport.Interleaved.First,
                     ControlChannel = transport.Interleaved.Second,
                 };
-                // the client's RTCP over the connection - its receiver reports, of each few seconds - a keepalive, as of UDP
-                //  (RFC 2326 12.37): of its RTSP requests alone, of a client sending them late of a host busy, its session
-                //  was dropped at the session timeout while it was receiving
+                // the client's RTCP over the connection - its receiver reports, sent every few seconds - counts as a keepalive,
+                //  as it does over UDP (RFC 2326 12.37): with only its RTSP requests counted, a client that sent them late because
+                //  its host was busy had its session dropped at the session timeout while it was still receiving
                 tcpTransport.ControlReceived += (localSender, localE) =>
                 {
                     using (localE.Data)
@@ -2675,7 +2675,7 @@ namespace SharpRTSPServer
                 RtspResponse setupResponse = setupMessage.CreateResponse();
                 setupResponse.Headers[RtspHeaderNames.Transport] = transportReply.ToString();
                 setupResponse.Session = copyOfSessionId;
-                // of no timeout, none named: the client takes that for 60 seconds and keeps its keepalives coming
+                // with no timeout, none is named: the client takes that to mean 60 seconds and keeps sending its keepalives
                 TimeSpan sessionTimeout = SessionTimeout;
                 if (sessionTimeout > TimeSpan.Zero)
                 {
@@ -2687,7 +2687,7 @@ namespace SharpRTSPServer
             {
                 RtspResponse setupResponse = setupMessage.CreateResponse();
 
-                // unsuported transport
+                // unsupported transport
                 setupResponse.ReturnCode = 461;
                 listener.SendMessage(setupResponse);
             }
@@ -2708,7 +2708,7 @@ namespace SharpRTSPServer
         {
             _logger.LogDebug("Request for {RtspUri}", message.RtspUri);
 
-            // TODO. Check the requstedUrl is valid. In this example we accept any RTSP URL
+            // TODO. Check the requested URL is valid. In this example we accept any RTSP URL
 
             var StreamSource = GetStreamSource(message.RtspUri);
 
@@ -3539,7 +3539,7 @@ namespace SharpRTSPServer
             // The connection's, not this call's, and empty on the way in because the last frame gave
             // everything back before letting the lock go.
             List<byte[]> rented = connection.RentedForSend;
-            // of TCP, the frame's packets written in one after they are made
+            // for TCP, the frame's packets are written in one go once they have all been prepared
             var tcp = stream.RtpChannel as RtpTcpTransport;
             List<Memory<byte>> ready = connection.ReadyForSend;
 
@@ -3562,11 +3562,11 @@ namespace SharpRTSPServer
                 // One frame is shared by every connection watching the stream, and the sequence number,
                 // the SSRC and the keys are this connection's - writing them into the shared bytes
                 // meant each client stamping over the others, and whichever won was what they all
-                // received. One copy, of room enough for the protection, stamped and then protected
-                // where it is: a copy to stamp and another to protect meant each packet was copied
-                // twice for each client of an encrypted stream, which is every client of WebRTC.
-                // Pooled, as this is per packet and per client, and collecting garbage of it lands on
-                // these same writer threads.
+                // received. One copy, with room enough for the protection, stamped and then protected
+                // in place: a copy to stamp and another to protect meant each packet was copied
+                // twice for each client of an encrypted stream, which is every WebRTC client.
+                // Pooled, as this is per packet and per client, and collecting the garbage it would
+                // make lands on these same writer threads.
                 byte[] own = null;
                 if (!preserveSourceHeaders || context != null)
                 {
@@ -3612,7 +3612,7 @@ namespace SharpRTSPServer
                 //Debug.Assert(connection.Streams[streamType].RtpChannel != null, "If connection.Streams[streamType].RtpChannel is null here the program did not handle well connection problem");
                 try
                 {
-                    // send the whole NAL. ** We could fragment the RTP packet into smaller chuncks that fit within the MTU
+                    // send the whole NAL. ** We could fragment the RTP packet into smaller chunks that fit within the MTU
                     // Send to the IP address of the Client
                     // Send to the UDP Port the Client gave us in the SETUP command
                     var channel = stream.RtpChannel;
@@ -3682,13 +3682,13 @@ namespace SharpRTSPServer
 
         private bool SendRTCPSenderReport(uint rtpTimestamp, RTSPConnection connection, RTPStream stream)
         {
-            // an empty report: of no report blocks, as this server receives nothing
+            // an empty report, with no report blocks, as this server receives nothing
             int length = RTCPUtilities.GetSenderReportLength(0);
-            // of the stack: a few dozen bytes, sent before this returns - of MemoryPool<byte>.Shared, an owner of each report
+            // on the stack: a few dozen bytes, sent before this returns - MemoryPool<byte>.Shared would allocate an owner for each report
             {
                 Span<byte> rtcpSenderReport = stackalloc byte[length];
                 DateTime sentAt = DateTime.UtcNow;
-                // the thread's own, filled again: written out before this returns
+                // the thread's own instance, refilled: it is written out before this returns
                 var report = t_senderReport ??= new SenderReport();
                 report.SSRC = stream.SSRC;
                 report.NTPTimestamp = SenderReport.ToNTPTimestamp(sentAt);
@@ -3737,7 +3737,7 @@ namespace SharpRTSPServer
                 return false;
             }
 
-            // of SRTP, the protected packet's, of the pool: of an array of each, an allocation of each report
+            // for SRTP, the buffer for the protected packet comes from the pool: a new array each time would be an allocation per report
             byte[] rented = null;
             try
             {
@@ -3897,17 +3897,6 @@ namespace SharpRTSPServer
         }
 
         /// <summary>
-        /// Finishes off sessions that have been taken off the books: says goodbye to whatever groups
-        /// they emptied, hands their UDP ports back and closes their sockets.
-        /// </summary>
-        /// <remarks>
-        /// Every part of this waits for the connection's writer, for up to a few seconds where the
-        /// client at the other end has stopped reading. It must therefore run with the connection
-        /// list lock let go: holding it across these waits stopped every other connection, every
-        /// RTSP request, every accept and the media of every stream for as long as they took, and a
-        /// sweep dropping several stalled clients at once multiplied that by how many.
-        /// </remarks>
-        /// <summary>
         /// Finishes off sessions on a thread of its own, for callers that must not be delayed.
         /// </summary>
         /// <remarks>
@@ -3925,6 +3914,17 @@ namespace SharpRTSPServer
             Task.Run(() => FinishTeardowns(pending));
         }
 
+        /// <summary>
+        /// Finishes off sessions that have been taken off the books: says goodbye to whatever groups
+        /// they emptied, hands their UDP ports back and closes their sockets.
+        /// </summary>
+        /// <remarks>
+        /// Every part of this waits for the connection's writer, for up to a few seconds where the
+        /// client at the other end has stopped reading. It must therefore run with the connection
+        /// list lock let go: holding it across these waits stopped every other connection, every
+        /// RTSP request, every accept and the media of every stream for as long as they took, and a
+        /// sweep dropping several stalled clients at once multiplied that by how many.
+        /// </remarks>
         private void FinishTeardowns(List<PendingTeardown> pending)
         {
             Debug.Assert(!Monitor.IsEntered(_connectionList), "FinishTeardowns waits for writers and must not hold the connection list lock");
@@ -4617,7 +4617,7 @@ namespace SharpRTSPServer
         /// </remarks>
         private void ReapIdleConnections(List<PendingTeardown> pending)
         {
-            // of zero or less (Timeout.InfiniteTimeSpan), no timeout: only the closed are removed
+            // zero or less (Timeout.InfiniteTimeSpan) means no timeout: only closed connections are removed
             TimeSpan sessionTimeout = SessionTimeout;
             bool timesOut = sessionTimeout > TimeSpan.Zero;
             DateTime now = DateTime.UtcNow;
@@ -4635,7 +4635,7 @@ namespace SharpRTSPServer
                     continue;
                 }
 
-                // of the time gone by, not of a moment back from now: a timeout of years is not a date before all dates
+                // compares the time elapsed rather than subtracting the timeout from now: a timeout of years must not land before the earliest date
                 if (timesOut && now - connection.TimeSinceLastRtspKeepAlive > sessionTimeout)
                 {
                     _logger.LogDebug("Removing session {sessionId} due to TIMEOUT", connection.SessionId);
@@ -4650,7 +4650,7 @@ namespace SharpRTSPServer
             // sweeps every connection on the server looking for ones to drop - work with a timer of
             // its own, and done again on every accept. All this needs to know is whether anyone is
             // listening, so that a producer can skip packetizing into the void.
-            // of the snapshots, without the lock every stream's frames took
+            // read from the snapshots, without the lock that every stream's frames used to take
             {
                 if (streamID == null || !_streamsById.TryGetValue(streamID, out RTSPStreamSource streamSource))
                 {
@@ -4752,10 +4752,10 @@ namespace SharpRTSPServer
             ITrack track;
             bool preserveSourceHeaders;
 
-            // Not under the list lock: the stream and its connections of their snapshots, made under it of each change. Of
-            // every frame of every stream that lock was taken - of 1000 streams, a third of the server's CPU spent waiting
-            // on it - and before that, held across the writing, it stopped every other connection, every RTSP request and
-            // every other stream until a write to a client not reading finished.
+            // Not under the list lock: the stream and its connections are read from snapshots, rebuilt under it on each change.
+            // That lock used to be taken for every frame of every stream - with 1000 streams, a third of the server's CPU was
+            // spent waiting on it - and before that, held across the writing, it stopped every other connection, every RTSP
+            // request and every other stream until a write to a client that was not reading finished.
             {
                 if (streamID == null || !_streamsById.TryGetValue(streamID, out RTSPStreamSource streamSource))
                 {
@@ -4790,8 +4790,8 @@ namespace SharpRTSPServer
                     // something to fall back on. One frame, replacing the one before it.
                     if (streamSource.KeepLastKeyFrame)
                     {
-                        // kept and the connections read under the lock still, as a connection starting there takes the frame
-                        // kept: one joining sees it kept or is sent it, not both - of a key frame alone
+                        // the frame is kept and the connections read still under the lock, since a connection starting there takes
+                        // the kept frame: one that joins either finds it kept or is sent it, never both - and only for a key frame
                         lock (_connectionList)
                         {
                             streamSource.KeepAsLastKeyFrame(frame);
@@ -4862,13 +4862,13 @@ namespace SharpRTSPServer
         #region Tracks
 
         /// <summary>
-        /// The packetizers this server's tracks send of, of their encoding names of any case, each made of the format of the
-        /// track it sends and options: at first SharpRTP's, of <see cref="RTPPayloadFormats.Packetizers"/>. One set adds a
-        /// codec - sent of a <see cref="PayloadFormatTrack"/> of its name - or replaces the one of its name for the tracks of
-        /// this library; one removed is a codec this server does not send. A track takes these when its stream source is
-        /// added (<see cref="AddStreamSource"/>), and makes its packetizer of them as it sends its first frame: change them
-        /// before that. Of H264, H265 and H266, a replacement is an <see cref="IRTPNalUnitPacketizer"/>: their tracks hand it
-        /// NAL units.
+        /// The packetizers this server's tracks send with, keyed by encoding name in any case, each built from the payload
+        /// format of the track it sends and the options. Initially SharpRTP's, from <see cref="RTPPayloadFormats.Packetizers"/>.
+        /// Setting one adds a codec - sent by a <see cref="PayloadFormatTrack"/> with that name - or replaces the one with that
+        /// name for this library's tracks; removing one means this server does not send that codec. A track takes these when
+        /// its stream source is added (<see cref="AddStreamSource"/>), and builds its packetizer from them when it sends its
+        /// first frame: change them before that. For H264, H265 and H266, a replacement must be an
+        /// <see cref="IRTPNalUnitPacketizer"/>: their tracks hand it NAL units.
         /// </summary>
         public IDictionary<string, Func<RTPPayloadFormat, RTPPacketizerOptions, IRTPPacketizer>> Packetizers { get; } = CreatePacketizers();
 
@@ -4890,7 +4890,7 @@ namespace SharpRTSPServer
                 track.Sink = this;
                 track.StreamID = streamSource.StreamID;
 
-                // so a track reports wherever the server it has just joined does, and sends of its packetizers
+                // so a track reports wherever the server it has just joined does, and sends with its packetizers
                 if (track is TrackBase known)
                 {
                     known.Logger = Logger;
@@ -4906,9 +4906,9 @@ namespace SharpRTSPServer
                     throw new ArgumentException($"A stream source with the ID '{streamSource.StreamID}' has already been added.", nameof(streamSource));
                 }
 
-                // Two tracks of one SSRC would break demultiplexing on the receiver. SSRCs are drawn at
-                // random, and of a thousand tracks two draw the same now and then: a drawn one that is
-                // taken is drawn again. One set by hand is not the server's to change, so its clash is refused.
+                // Two tracks with the same SSRC would break demultiplexing on the receiver. SSRCs are drawn at
+                // random, and among a thousand tracks two occasionally draw the same one: a drawn SSRC that is
+                // taken is drawn again. One set by hand is not the server's to change, so a clash with it is refused.
                 var taken = new HashSet<uint>(StreamSources.SelectMany(TrackSSRCs));
                 foreach (ITrack track in streamSource.Tracks)
                 {

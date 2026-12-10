@@ -158,7 +158,6 @@ using (var server = new RTSPServer(port, ReadUsers(config, "Users")))
     }
 }
 
-// Basic sends the password in a reversible form, so it stays off unless the config asks for it.
 /// <summary>
 /// The users this server will authenticate, read from the Users section of appsettings.json.
 /// </summary>
@@ -203,6 +202,9 @@ static bool ReadKeepLastKeyFrame(string value)
     return !bool.TryParse(value, out bool keep) || keep;
 }
 
+/// <summary>
+/// Basic sends the password in a reversible form, so it stays off unless the config asks for it.
+/// </summary>
 static RtspAuthenticationScheme ReadAuthenticationScheme(string allowBasicAuthentication)
 {
     return bool.TryParse(allowBasicAuthentication, out bool allowBasic) && allowBasic

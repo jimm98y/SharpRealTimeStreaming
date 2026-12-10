@@ -25,25 +25,25 @@ using SharpRTP;
 namespace SharpRTSPServer
 {
     /// <summary>
-    /// The payloads of a SharpRTP packetizer made into the RTP packets of a frame: each rented of the frame's
-    /// <see cref="RtpPackets"/>, its header written - version, marker, payload type and timestamp; the sequence number
-    /// and SSRC are written just before it is sent - and the payload copied in after it.
+    /// Turns the payloads of a SharpRTP packetizer into the RTP packets of a frame: each packet is rented from the
+    /// frame's <see cref="RtpPackets"/>, its header is written (version, marker, payload type and timestamp; the sequence
+    /// number and SSRC are written just before it is sent), and the payload is copied in after it.
     /// </summary>
     /// <remarks>
-    /// Of the payload in parts - a payload format's header, then the frame's data - each is copied straight into the
-    /// packet: the data of a frame cut into packets is copied once, from the caller's sample to the packet.
+    /// When the payload comes in parts - a payload format's header, then the frame's data - each part is copied straight
+    /// into the packet, so the data of a frame split into packets is copied only once, from the caller's sample to the packet.
     /// </remarks>
     internal sealed class RtpPacketsWriter : IRTPPayloadPartsWriter
     {
         private const int RTP_HEADER_LENGTH = 12;
 
-        /// <summary>The frame's packets, of the call that packetizes it.</summary>
+        /// <summary>The frame's packets, set for the duration of the call that packetizes it.</summary>
         internal RtpPackets Packets;
 
         /// <summary>The track's payload type.</summary>
         internal int PayloadType;
 
-        /// <summary>The track's payload MTU: of a packet, the payload's most bytes.</summary>
+        /// <summary>The track's payload MTU: the most payload bytes a packet may carry.</summary>
         public int MaxPayload { get; internal set; }
 
         public bool Write(ReadOnlySpan<byte> payload, uint timestamp, bool marker) =>

@@ -24,15 +24,15 @@ using System;
 namespace SharpRTP
 {
     /// <summary>
-    /// The frames of a payload format of no header of its own, framed of the marker - MPEG-4 Visual (MP4V-ES, RFC 6416),
-    /// ONVIF's metadata: a frame in pieces of the size of a packet, the last marked.
+    /// Sends the frames of a payload format with no header of its own, framed by the marker bit - MPEG-4 Visual
+    /// (MP4V-ES, RFC 6416), ONVIF metadata: each frame is split into packet-sized pieces, the last one marked.
     /// </summary>
     internal sealed class MarkerFramedPacketizer : IRTPPacketizer
     {
-        /// <summary>Of documents, of metadata: each one a decoder could start on.</summary>
+        /// <summary>For documents such as metadata: a decoder could start on each one.</summary>
         internal static readonly MarkerFramedPacketizer Instance = new MarkerFramedPacketizer(false);
 
-        /// <summary>Of MPEG-4 Visual: a key frame one of an I-VOP.</summary>
+        /// <summary>For MPEG-4 Visual: a key frame is one with an I-VOP.</summary>
         internal static readonly MarkerFramedPacketizer Mpeg4Visual = new MarkerFramedPacketizer(true);
 
         private readonly bool _mpeg4Visual;
@@ -42,8 +42,8 @@ namespace SharpRTP
         private static ReadOnlySpan<byte> StartCode => new byte[] { 0, 0, 1 };
 
         /// <summary>
-        /// Of MPEG-4 Visual, whether its first VOP (ISO 14496-2 6.2.5) is an I-VOP; of none - of headers alone - true. Of
-        /// others, true.
+        /// For MPEG-4 Visual, whether the frame's first VOP (ISO 14496-2 6.2.5) is an I-VOP; true if it has none (headers
+        /// only). For other formats, true.
         /// </summary>
         public bool IsKeyFrame(ReadOnlySpan<byte> frame)
         {
@@ -51,7 +51,7 @@ namespace SharpRTP
                 return true;
             for (int i = 0; i + 4 < frame.Length; i++)
             {
-                // a VOP's start code, then vop_coding_type of 2 bits: 0 an I-VOP
+                // a VOP's start code, then the 2-bit vop_coding_type: 0 means an I-VOP
                 if (frame[i] == 0 && frame[i + 1] == 0 && frame[i + 2] == 1 && frame[i + 3] == 0xB6)
                     return (frame[i + 4] >> 6) == 0;
             }
@@ -71,8 +71,8 @@ namespace SharpRTP
                 int size = Math.Min(maxPayload, frame.Length - offset);
                 if (_mpeg4Visual && size < frame.Length - offset)
                 {
-                    // of MPEG-4 Visual, of a start code in the packet's second half, the packet ended before it: the next
-                    //  begins at a header (RFC 6416 5.1), and a packet lost does not take the sense of the next with it
+                    // for MPEG-4 Visual, if there is a start code in the packet's second half, end the packet before it:
+                    //  the next one then begins at a header (RFC 6416 5.1), so losing a packet does not make the next unreadable
                     int half = maxPayload / 2;
                     int at = frame.Slice(offset + half, maxPayload - half).LastIndexOf(StartCode);
                     if (at > 0)
@@ -86,8 +86,9 @@ namespace SharpRTP
     }
 
     /// <summary>
-    /// The frames of the packets of a payload format framed of the marker: each the payloads of a timestamp up to the
-    /// marker. One of a packet lost - a gap of sequence numbers, a marker missed - is dropped whole.
+    /// Reassembles frames from the packets of a payload format framed by the marker bit: each frame is the payloads of
+    /// one timestamp up to the marker. A frame with a lost packet - a gap in sequence numbers, a missed marker - is
+    /// dropped whole.
     /// </summary>
     internal sealed class MarkerFramedDepacketizer : IFrameDepacketizer
     {
@@ -108,8 +109,8 @@ namespace SharpRTP
     }
 
     /// <summary>
-    /// The packets of an MPEG-2 transport stream sent (RFC 2250 2): as many of its packets of 188 bytes in a payload as
-    /// fit, of no marker. What is given is taken as whole transport packets.
+    /// Sends the packets of an MPEG-2 transport stream (RFC 2250 2): as many of its 188-byte packets in each payload as
+    /// fit, without a marker. The data given is assumed to be whole transport packets.
     /// </summary>
     internal sealed class TransportStreamPacketizer : IRTPPacketizer
     {
@@ -117,7 +118,7 @@ namespace SharpRTP
 
         internal static readonly TransportStreamPacketizer Instance = new TransportStreamPacketizer();
 
-        /// <summary>True: of the packets of a transport stream, where its programs start is theirs to say.</summary>
+        /// <summary>True: in a transport stream, the packets themselves signal where its programs can be started.</summary>
         public bool IsKeyFrame(ReadOnlySpan<byte> packets) => true;
 
         public bool Packetize(ReadOnlySpan<byte> packets, uint timestamp, IRTPPayloadWriter writer)

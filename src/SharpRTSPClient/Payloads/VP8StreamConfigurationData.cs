@@ -28,7 +28,7 @@ namespace SharpRTSPClient
     /// </summary>
     /// <remarks>
     /// There is nothing a decoder needs out of band - each key frame says its own size - so what is
-    /// left are the limits a receiver may have announced of what it decodes.
+    /// left are the limits a receiver may have announced on what it can decode.
     /// <see href="https://datatracker.ietf.org/doc/html/rfc7741#section-6.1" />
     /// </remarks>
     public class VP8StreamConfigurationData : IStreamConfigurationData
@@ -40,12 +40,12 @@ namespace SharpRTSPClient
         public string Fmtp { get; set; }
 
         /// <summary>
-        /// The max-fr: the most frames a second; 0 where the SDP gives none.
+        /// The max-fr: the maximum number of frames per second; 0 where the SDP gives none.
         /// </summary>
         public int MaxFrameRate { get; set; }
 
         /// <summary>
-        /// The max-fs: the largest frame, in macroblocks of 16x16; 0 where the SDP gives none.
+        /// The max-fs: the largest frame size, in 16x16 macroblocks; 0 where the SDP gives none.
         /// </summary>
         public int MaxFrameSize { get; set; }
 

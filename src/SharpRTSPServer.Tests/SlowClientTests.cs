@@ -119,8 +119,8 @@ namespace SharpRTSPServer.Tests
 
         [TestMethod]
         [DataRow(RtpWriterPool.DEFAULT_MAX_THREADS)]
-        // of one writer, of a send blocked on the client that stopped reading, nobody else was written to: of every target,
-        //  of the socket the server accepted
+        // with one writer, a send blocked on the client that stopped reading meant nobody else was written to; checked on
+        // every target framework, through the socket the server accepted
         [DataRow(1)]
         public void AClientThatStopsReadingDoesNotBlockAnotherStreamsMedia(int writers)
         {

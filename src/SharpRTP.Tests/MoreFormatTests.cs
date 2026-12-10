@@ -44,7 +44,7 @@ namespace SharpRTP.Tests
             return sink;
         }
 
-        // H.266's NAL unit header: of layer 0, its type, of a temporal id of 0
+        // H.266's NAL unit header: layer 0, the given type, temporal id 0
         private static byte[] H266Nal(int type, int length, int seed) => Concat(new byte[] { 0, 0, 0, 1, 0, (byte)((type << 3) | 1) }, Data(length, seed));
 
         private static byte[] H266AccessUnit(int seed, int idr = 5000) =>
@@ -63,12 +63,12 @@ namespace SharpRTP.Tests
                 Assert.AreEqual(2, sink.Frames.Count);
                 CollectionAssert.AreEqual(frames[0], sink.Frames[0].Data);
                 CollectionAssert.AreEqual(frames[1], sink.Frames[1].Data);
-                // of fragments, P on the last of the access unit alone
+                // among fragments, P is set only on the access unit's last one
                 var fragments = packets.Where(p => p.Payload[1] >> 3 == 29).ToList();
                 Assert.IsTrue(fragments.Count > 0);
                 Assert.IsTrue(fragments.Where(p => (p.Payload[2] & 0x20) != 0).All(p => p.Marker));
             }
-            // the small ones together, of an AP of type 28
+            // small NAL units go together in an AP, type 28
             var small = Send(format, new[] { H266AccessUnit(3, 50) }, 1100);
             Assert.AreEqual(1, small.Count);
             Assert.AreEqual(28, small[0].Payload[1] >> 3);
@@ -128,7 +128,7 @@ namespace SharpRTP.Tests
             int length = 7 + frame.Length;
             var adts = new byte[] { 0xFF, 0xF1, 0x50, (byte)(0x80 | (length >> 11)), (byte)(length >> 3), (byte)((length << 5) | 0x1F), 0xFC };
             var packets = Send(format, new[] { Concat(adts, frame) }, 1400);
-            // the AU-headers-length of 16 bits, the AU header of the size and an index of 0
+            // an AU-headers-length of 16 bits, then the AU header: the size and an index of 0
             CollectionAssert.AreEqual(new byte[] { 0, 16, (byte)(frame.Length >> 5), (byte)(frame.Length << 3) }, packets[0].Payload.Take(4).ToArray());
             CollectionAssert.AreEqual(frame, Receive(format, packets).Frames[0].Data);
         }
@@ -139,7 +139,7 @@ namespace SharpRTP.Tests
             var format = new RTPPayloadFormat("mpeg4-generic", 48000, 2, Hbr);
             var a = Data(100, 1);
             var b = Data(120, 2);
-            // two AU headers, of 13 bits of size and 3 of index or index delta
+            // two AU headers, each with 13 bits of size and 3 of index or index delta
             var payload = Concat(new byte[] { 0, 32, (byte)(a.Length >> 5), (byte)(a.Length << 3), (byte)(b.Length >> 5), (byte)(b.Length << 3) }, a, b);
             var sink = new Sink();
             RTPPayloadFormats.CreateDepacketizer(format).Depacketize(payload, 7, 5000, true, sink);
@@ -164,7 +164,7 @@ namespace SharpRTP.Tests
             CollectionAssert.AreEqual(frames[2], sink.Frames[1].Data);
         }
 
-        // a frame of the storage format: its header, then its speech, of its last byte's padding of 0
+        // a frame in the storage format: its header, then its speech bits, with the last byte padded with zeros
         private static byte[] AmrFrame(int type, int speechBits, int seed)
         {
             var frame = Concat(new byte[] { (byte)((type << 3) | 0x04) }, Data((speechBits + 7) / 8, seed));
@@ -182,7 +182,7 @@ namespace SharpRTP.Tests
         {
             bool wideband = codec == "AMR-WB";
             var format = new RTPPayloadFormat(codec, wideband ? 16000 : 8000, 1, fmtp);
-            // of the highest mode, a lower one, a SID and NO_DATA
+            // frames in the highest mode and a lower one, a SID and NO_DATA
             var frames = wideband
                 ? new[] { AmrFrame(8, 477, 1), AmrFrame(2, 253, 2), AmrFrame(9, 40, 3), AmrFrame(15, 0, 4) }
                 : new[] { AmrFrame(7, 244, 1), AmrFrame(0, 95, 2), AmrFrame(8, 39, 3), AmrFrame(15, 0, 4) };
@@ -198,7 +198,7 @@ namespace SharpRTP.Tests
                 Assert.AreEqual((uint)(i * (wideband ? 320 : 160)), sink.Frames[i].Timestamp);
             }
 
-            // of a packet too small for them all, more packets, each of its first frame's time
+            // when a packet is too small for them all, more packets, each with its first frame's timestamp
             packets = Send(format, new[] { Concat(frames) }, wideband ? 70 : 40);
             Assert.IsTrue(packets.Count > 1);
             sink = Receive(format, packets);
@@ -216,7 +216,7 @@ namespace SharpRTP.Tests
             Assert.ThrowsExactly<NotSupportedException>(() => RTPPayloadFormats.CreatePacketizer(new RTPPayloadFormat("AMR", 8000, 1, "octet-align=1;interleaving=10")));
         }
 
-        // the SOF0 marker's second byte, of its length of 17
+        // the position of the SOF0 marker's second byte, where the segment length is 17
         private static int Sof(byte[] image)
         {
             for (int i = 2; i + 3 < image.Length; i++)
@@ -261,7 +261,7 @@ namespace SharpRTP.Tests
             Assert.AreEqual(0, relay.Lost);
         }
 
-        // what is written, received at once
+        // each payload written is depacketized straight away
         private sealed class Relay : IRTPPayloadWriter, IRTPFrameSink
         {
             private readonly IRTPDepacketizer _depacketizer;
@@ -299,7 +299,7 @@ namespace SharpRTP.Tests
             var image = Jpeg("test420.jpg");
             if (type == 0)
             {
-                // the luma of 2x1, as of 4:2:2: the scan no longer of it, but RTP does not look
+                // luma sampling of 2x1, as in 4:2:2: the scan no longer matches it, but RTP does not look at the scan
                 int sof = Sof(image);
                 Assert.AreEqual(0x22, image[sof + 10]);
                 image[sof + 10] = 0x21;
@@ -344,7 +344,7 @@ namespace SharpRTP.Tests
         [TestMethod]
         public void JpegOfQIsMadeOfTheStandardTables()
         {
-            // a packet of Q 50, of no tables in it: the tables of the standard (K.1) as they are
+            // a packet with Q 50 and no tables in it: the standard's tables (K.1) are used unscaled
             var payload = Concat(new byte[] { 0, 0, 0, 0, 1, 50, 8, 6 }, Data(100, 1), new byte[] { 0xFF, 0xD9 });
             var sink = new Sink();
             RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("JPEG", 90000)).Depacketize(payload, 1, 0, true, sink);
@@ -361,7 +361,8 @@ namespace SharpRTP.Tests
             var format = new RTPPayloadFormat("JPEG", 90000);
             var packets = Send(format, new[] { image, image, image }, 300);
             int perImage = packets.Count / 3;
-            // the first image's last packet: the next one, of a gap before it, still whole of its offset of 0
+            // drop the first image's last packet: the next image, despite the gap before it, is still whole, since its
+            // first packet has an offset of 0
             packets.RemoveAt(perImage - 1);
             var sink = Receive(format, packets);
             Assert.AreEqual(1, sink.Lost);

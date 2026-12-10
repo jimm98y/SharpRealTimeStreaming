@@ -24,40 +24,40 @@ using System;
 namespace SharpRTP
 {
     /// <summary>
-    /// The temporal units of a track of OBUs sent (of the RTP payload format of AV1, v1.0, <see cref="Av1Packetizer"/>): each
-    /// OBU as an OBU element, of no size field, as many in a packet as fit, those larger in fragments; of an aggregation
-    /// header a packet, Z and Y of an element fragmented, N on the first packet of a coded video sequence; the last packet
-    /// marked. What a codec has of its own - its OBUs' framing and header, which go, and which start a sequence - is of the
-    /// codec's packetizer. Of one buffer reused: sending allocates nothing.
+    /// Sends the temporal units of an OBU track (the RTP payload format of AV1, v1.0, <see cref="Av1Packetizer"/>): each
+    /// OBU as an OBU element without a size field, as many in a packet as fit, larger ones in fragments; each packet has an
+    /// aggregation header, with Z and Y marking a fragmented element and N set on the first packet of a coded video
+    /// sequence; the last packet is marked. What is specific to a codec - its OBUs' framing and header, which OBUs are
+    /// sent, and which start a sequence - is left to the codec's packetizer. One buffer is reused, so sending allocates nothing.
     /// </summary>
     internal abstract class ObuPacketizer : IRTPPacketizer
     {
         private int _maxPayload;
         private byte[] _packet;
         private int _length;
-        // of the temporal unit sent: whether it starts a coded video sequence, and whether no packet of it was sent yet
+        // for the temporal unit being sent: whether it starts a coded video sequence, and whether none of its packets was sent yet
         private bool _sequenceStart, _first;
 
         /// <summary>
-        /// The OBU at <paramref name="offset"/> of the codec's temporal unit: its type, where it starts and where its payload
-        /// does; the offset moved past it. False at the end.
+        /// Reads the OBU at <paramref name="offset"/> in the codec's temporal unit: its type, where it starts and where its
+        /// payload starts, and moves the offset past it. False at the end.
         /// </summary>
         private protected abstract bool NextObu(ReadOnlySpan<byte> temporalUnit, ref int offset, out int type, out int start, out int payload);
 
-        /// <summary>Whether an OBU of the type is sent; of those a receiver does without (temporal delimiters, padding), not.</summary>
+        /// <summary>Whether an OBU of the type is sent; those a receiver does not need (temporal delimiters, padding) are not.</summary>
         private protected abstract bool IsSent(int type);
 
-        /// <summary>Whether an OBU of the type starts a coded video sequence: of N on the temporal unit's first packet.</summary>
+        /// <summary>Whether an OBU of the type starts a coded video sequence, which sets N on the temporal unit's first packet.</summary>
         private protected abstract bool StartsSequence(int type);
 
-        /// <summary>An OBU element's header, of the OBU's: of no size field. Its length, or 0 of an OBU of no whole header.</summary>
+        /// <summary>Writes an OBU element's header from the OBU's, without a size field. Returns its length, or 0 if the OBU has no complete header.</summary>
         private protected abstract int ElementHeader(ReadOnlySpan<byte> obu, Span<byte> header);
 
-        /// <summary>Whether the temporal unit is one a decoder could start on.</summary>
+        /// <summary>Whether a decoder could start on the temporal unit.</summary>
         public abstract bool IsKeyFrame(ReadOnlySpan<byte> temporalUnit);
 
-        /// <summary>Sends a temporal unit, its OBUs of the codec's low overhead bitstream format, at its RTP timestamp.</summary>
-        /// <returns>False where the writer did not send a packet of it.</returns>
+        /// <summary>Sends a temporal unit, its OBUs in the codec's low overhead bitstream format, at its RTP timestamp.</summary>
+        /// <returns>False if the writer failed to send any of its packets.</returns>
         public bool Packetize(ReadOnlySpan<byte> temporalUnit, uint timestamp, IRTPPayloadWriter writer)
         {
             _maxPayload = PacketBuffer.Ensure(ref _packet, writer);
@@ -66,7 +66,7 @@ namespace SharpRTP
             for (int i = 0; NextObu(temporalUnit, ref i, out int type, out _, out _);)
                 _sequenceStart |= StartsSequence(type);
 
-            // the OBUs sent: of the last of them, the marker
+            // the OBUs to send: the last one's packet gets the marker
             int last = -1;
             for (int i = 0; NextObu(temporalUnit, ref i, out int type, out int start, out _);)
                 if (IsSent(type))
@@ -79,10 +79,10 @@ namespace SharpRTP
             {
                 if (!IsSent(type))
                     continue;
-                // the OBU element: its header, of no size field, then its payload
+                // the OBU element: its header, without a size field, then its payload
                 int headerLength = ElementHeader(temporalUnit.Slice(start, i - start), header);
                 if (headerLength == 0)
-                    continue; // of no whole header: not an OBU
+                    continue; // no complete header: not an OBU
                 var data = temporalUnit.Slice(payload, i - payload);
                 sent &= Element(header.Slice(0, headerLength), data, timestamp, writer);
                 if (start == last)
@@ -91,19 +91,19 @@ namespace SharpRTP
             return sent;
         }
 
-        // a new packet: of its aggregation header, N of the temporal unit's first alone, Z and Y yet to be set
+        // starts a new packet: its aggregation header, with N only on the temporal unit's first, Z and Y yet to be set
         private void Begin()
         {
             _packet[0] = (byte)(_first && _sequenceStart ? 0x08 : 0);
             _length = 1;
         }
 
-        // an OBU element, its header and its payload: in the packet as it is, or in fragments where it does not fit
+        // adds an OBU element, its header and its payload: to the packet as it is, or in fragments where it does not fit
         private bool Element(ReadOnlySpan<byte> header, ReadOnlySpan<byte> data, uint timestamp, IRTPPayloadWriter writer)
         {
             bool sent = true;
             int size = header.Length + data.Length;
-            int offset = 0; // of the element, the bytes sent
+            int offset = 0; // the bytes of the element sent so far
             while (offset < size)
             {
                 int room = _maxPayload - _length;
@@ -113,13 +113,13 @@ namespace SharpRTP
                     count--;
                 if (count <= 0)
                 {
-                    // no room left here: the next packet
+                    // no room left here: move on to the next packet
                     sent &= Flush(timestamp, writer, false, false);
                     Begin();
                     continue;
                 }
                 _length += Leb128.Write(_packet.AsSpan(_length), count);
-                // of the header's bytes still to go, then the data's
+                // the header's remaining bytes first, then the data's
                 int fromHeader = Math.Max(0, Math.Min(count, header.Length - offset));
                 if (fromHeader > 0)
                     header.Slice(offset, fromHeader).CopyTo(_packet.AsSpan(_length));
@@ -129,7 +129,7 @@ namespace SharpRTP
                 offset += count;
                 if (offset < size)
                 {
-                    // Y: the element goes on in the next packet, of Z
+                    // Y: the element continues in the next packet, which has Z set
                     sent &= Flush(timestamp, writer, false, true);
                     Begin();
                     _packet[0] |= 0x80;
@@ -152,45 +152,45 @@ namespace SharpRTP
     }
 
     /// <summary>
-    /// The temporal units of the packets of a track of OBUs (of the RTP payload format of AV1, v1.0, <see cref="Av1Depacketizer"/>),
-    /// of the low overhead bitstream format a decoder takes: a temporal delimiter first, then each OBU of its size field after
-    /// its header. One of a packet lost - a gap of sequence numbers, a marker missed, a fragment of no start - is dropped
-    /// whole. What a codec has of its own - its OBU header, its size field's flag and its temporal delimiter - is of the
-    /// codec's depacketizer.
+    /// Reassembles the temporal units from the packets of an OBU track (the RTP payload format of AV1, v1.0, <see cref="Av1Depacketizer"/>),
+    /// in the low overhead bitstream format a decoder accepts: a temporal delimiter first, then each OBU with its size field
+    /// after its header. A temporal unit with a lost packet - a gap in sequence numbers, a missed marker, a fragment without
+    /// its start - is dropped whole. What is specific to a codec - its OBU header, its size field flag and its temporal
+    /// delimiter - is left to the codec's depacketizer.
     /// </summary>
     internal abstract class ObuDepacketizer : IFrameDepacketizer
     {
         private readonly AccessUnitBuffer _unit = new AccessUnitBuffer();
-        // an OBU element of fragments, put together in the temporal unit itself: where it starts, of no fragment pending -1;
-        // whether the temporal delimiter before it was written of it
+        // an OBU element in fragments, assembled in the temporal unit itself: where it starts, or -1 if no fragment is pending;
+        // and whether the temporal delimiter before it was written because of it
         private int _elementAt = -1;
         private bool _elementDelimited;
 
-        /// <summary>Whether an OBU, of the first byte of its header, is a temporal delimiter: of the RTP payload, not sent; written by this.</summary>
+        /// <summary>Whether an OBU, judged from the first byte of its header, is a temporal delimiter: these are not sent in the RTP payload, so this class writes them.</summary>
         private protected abstract bool IsTemporalDelimiter(byte first);
 
-        /// <summary>The temporal delimiter a temporal unit starts with, whole: its header and its size field.</summary>
+        /// <summary>The complete temporal delimiter a temporal unit starts with: its header and its size field.</summary>
         private protected abstract ReadOnlySpan<byte> TemporalDelimiter { get; }
 
-        /// <summary>The bytes of an OBU's header, of its first byte.</summary>
+        /// <summary>The length in bytes of an OBU's header, from its first byte.</summary>
         private protected abstract int HeaderLength(byte first);
 
-        /// <summary>Whether an OBU, of the first byte of its header, has a size field after it.</summary>
+        /// <summary>Whether an OBU, judged from the first byte of its header, has a size field after it.</summary>
         private protected abstract bool HasSizeField(byte first);
 
-        /// <summary>The first byte of an OBU's header, of a size field.</summary>
+        /// <summary>The first byte of an OBU's header, with the size field flag set.</summary>
         private protected abstract byte WithSizeField(byte first);
 
-        /// <summary>The last temporal unit made whole, its first <see cref="Length"/> bytes; reused for the next.</summary>
+        /// <summary>The last completed temporal unit, in its first <see cref="Length"/> bytes; reused for the next.</summary>
         public byte[] Buffer => _unit.Buffer;
 
-        /// <summary>The bytes of the temporal unit in <see cref="Buffer"/>.</summary>
+        /// <summary>The length in bytes of the temporal unit in <see cref="Buffer"/>.</summary>
         public int Length => _unit.Length;
 
         /// <summary>The temporal units, or frames, dropped so far.</summary>
         public int Dropped => _unit.Dropped;
 
-        /// <summary>A packet's payload, of its sequence number, timestamp and marker.</summary>
+        /// <summary>Adds a packet's payload, with its sequence number, timestamp and marker.</summary>
         public AccessUnitState Add(ReadOnlySpan<byte> payload, ushort sequenceNumber, uint timestamp, bool marker)
         {
             var state = _unit.Begin(sequenceNumber, timestamp, out bool begun);
@@ -203,7 +203,7 @@ namespace SharpRTP
                 int w = (aggregation >> 4) & 3;
                 if (!z && _elementAt >= 0)
                 {
-                    // a fragment's end lost
+                    // the end of a fragmented element was lost
                     _unit.Broken = true;
                     _elementAt = -1;
                 }
@@ -226,7 +226,7 @@ namespace SharpRTP
                     bool goesOn = y && i == payload.Length;
                     if (continued && _elementAt < 0)
                     {
-                        // a fragment of no start: dropped
+                        // a fragment whose start is missing: dropped
                         _unit.Broken = true;
                         continue;
                     }
@@ -234,7 +234,7 @@ namespace SharpRTP
                     {
                         if (!continued)
                         {
-                            // an element's first fragment: of a temporal unit's first, the temporal delimiter before it
+                            // an element's first fragment: if it is the temporal unit's first element, the temporal delimiter goes before it
                             _elementDelimited = _unit.Length == 0;
                             if (_elementDelimited)
                                 Delimiter();
@@ -253,14 +253,14 @@ namespace SharpRTP
             }
             if (marker && _elementAt >= 0)
             {
-                // the last packet, of a fragment that was to go on
+                // the last packet, but a fragmented element was still to continue
                 _unit.Broken = true;
                 _elementAt = -1;
             }
             return _unit.End(state, marker);
         }
 
-        // an OBU element whole: of its size field, after a temporal delimiter at the temporal unit's start
+        // appends a complete OBU element with its size field, after a temporal delimiter at the temporal unit's start
         private void Append(ReadOnlySpan<byte> element)
         {
             if (element.Length == 0)
@@ -271,7 +271,7 @@ namespace SharpRTP
                 Delimiter();
             if (HasSizeField(element[0]))
             {
-                // of a size field already
+                // it already has a size field
                 _unit.Append(element);
                 return;
             }
@@ -291,8 +291,8 @@ namespace SharpRTP
 
         private void Delimiter() => TemporalDelimiter.CopyTo(_unit.Reserve(TemporalDelimiter.Length));
 
-        // an OBU element of fragments, whole in the temporal unit from where it starts: as of Append, its size field put in
-        // after its header, its payload moved along for it
+        // completes an OBU element assembled from fragments in the temporal unit, starting at at: as in Append, its size field
+        // is inserted after its header, and its payload moved along to make room
         private void Close(int at)
         {
             if (_unit.Broken || at > _unit.Length)
@@ -307,7 +307,7 @@ namespace SharpRTP
                 return;
             }
             if (HasSizeField(first))
-                return; // of a size field already
+                return; // it already has a size field
             int headerLength = HeaderLength(first);
             if (length < headerLength)
             {
@@ -326,10 +326,10 @@ namespace SharpRTP
         }
     }
 
-    /// <summary>The unsigned integers of leb128 (AV1 4.10.5): seven bits a byte, the least significant first.</summary>
+    /// <summary>Unsigned leb128 integers (AV1 4.10.5): seven bits per byte, least significant first.</summary>
     internal static class Leb128
     {
-        /// <summary>A value at the offset, of 8 bytes at most; the offset moved past it. False of none whole.</summary>
+        /// <summary>Reads a value of at most 8 bytes at the offset and moves the offset past it. False if there is no complete value.</summary>
         internal static bool Read(ReadOnlySpan<byte> data, ref int offset, out int value)
         {
             long v = 0;
@@ -347,7 +347,7 @@ namespace SharpRTP
             return false;
         }
 
-        /// <summary>The bytes of a value written.</summary>
+        /// <summary>The number of bytes a value takes when written.</summary>
         internal static int Size(int value)
         {
             int size = 1;
@@ -356,7 +356,7 @@ namespace SharpRTP
             return size;
         }
 
-        /// <summary>A value written at the span's start, of as few bytes as it takes; their count.</summary>
+        /// <summary>Writes a value at the start of the span in as few bytes as possible; returns their count.</summary>
         internal static int Write(Span<byte> span, int value)
         {
             int i = 0;

@@ -212,7 +212,7 @@ namespace SharpRTSPServer.Tests
 
             try
             {
-                // the parts together, as the frame they make: of a frame that fits a packet, one packet
+                // the parts are sent together as the frame they make up: a frame that fits in a packet goes as one packet
                 Assert.IsTrue(packets.IsKeyFrame, "of the frame's first part");
                 Assert.HasCount(1, packets);
                 Assert.AreEqual(0x90, packets[0].Span[12], "the frame starts in the packet");

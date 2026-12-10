@@ -54,8 +54,8 @@ using (Stream output = new BufferedStream(new FileStream("recording_out.mp4", Fi
         {
             ITrack outputTrack;
 
-            // What the RTP timestamps count in. Every video payload's is 90 kHz where the rtpmap does
-            // not say; an audio one's is its sampling rate, as the AAC case below fills in.
+            // The rate the RTP timestamps count in. Every video payload uses 90 kHz where the rtpmap does
+            // not say; an audio payload uses its sampling rate, which the AAC case below fills in.
             int clockRate = e.ClockRate > 0 ? e.ClockRate : e.Kind == TrackKind.Video ? 90000 : 0;
 
             // The SDP may carry no parameter sets, in which case the client reports a configuration
@@ -187,7 +187,7 @@ using (Stream output = new BufferedStream(new FileStream("recording_out.mp4", Fi
 
         client.Stop();
 
-        // The last frame of each track, which no frame came after to time it.
+        // Writes the last frame of each track, which has no following frame to time it by.
         lock (builderLock)
         {
             foreach (var timing in timingOfClientTrack.Values)
@@ -231,11 +231,11 @@ static void WriteParameterSets(ITrack track, params byte[][] parameterSets)
 /// </remarks>
 sealed class RtpSampleTiming
 {
-    // Frames a video frame can come ahead of the earliest one it is shown after. B-pyramids reach 3
-    // or 4; this leaves room.
+    // How many frames a video frame can arrive ahead of the earliest frame it is shown after.
+    // B-pyramids reach 3 or 4; this leaves room.
     private const int VideoReorderWindow = 16;
 
-    // Frames of audio the transport can swap and still have them put back in order.
+    // How many audio frames the transport can swap while still having them put back in order.
     private const int AudioReorderWindow = 8;
 
     // A step between two frames' timestamps longer than this is not one frame to the next, and how far

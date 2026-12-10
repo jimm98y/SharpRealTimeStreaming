@@ -171,8 +171,8 @@ namespace SharpRTSPServer
             sdp.Append($"m=video 0 RTP/{RtpProfile} {PayloadType}\r\n");
             sdp.Append($"a=control:trackID={ID}\r\n");
             sdp.Append($"a=rtpmap:{PayloadType} {Codec}/{VideoClock}\r\n");
-            // packetization-mode=1, the non-interleaved mode (RFC 6184 6.3): of the STAP-A and FU-A packets the packetizer
-            //  sends, which the mode of none given, 0 - a NAL unit a packet - does not allow
+            // packetization-mode=1, the non-interleaved mode (RFC 6184 6.3): needed for the STAP-A and FU-A packets the
+            //  packetizer sends, which the default mode 0 (one NAL unit per packet) does not allow
             sdp.Append($"a=fmtp:{PayloadType} packetization-mode=1; profile-level-id={profileLevelIdStr}; sprop-parameter-sets={spsStr},{ppsStr}\r\n");
 
             return sdp;
@@ -188,7 +188,7 @@ namespace SharpRTSPServer
         {
             lock (Packetizing)
             {
-                // of a NAL unit larger than a packet, fragments; of small ones together, an aggregate
+                // a NAL unit larger than a packet is fragmented; small ones are aggregated together
                 var packetizer = _packetizer ??= CreateNalUnitPacketizer(new RTPPayloadFormat(Codec, VideoClock));
                 var units = NalUnits(samples);
                 packets.IsKeyFrame = packetizer.IsKeyFrame(units);

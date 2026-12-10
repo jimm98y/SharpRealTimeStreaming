@@ -25,99 +25,100 @@ using System.Collections.Generic;
 namespace SharpRTP
 {
     /// <summary>
-    /// The packets of the encoded frames of a stream, of a payload format: one of <see cref="RTPPayloadFormats.CreatePacketizer"/>
-    /// a stream, used of one thread at a time. Of no transport: it writes payloads, the caller the RTP header around them.
+    /// Splits the encoded frames of a stream into packet payloads for a payload format: create one per stream with
+    /// <see cref="RTPPayloadFormats.CreatePacketizer"/> and use it from one thread at a time. It does no transport: it
+    /// writes payloads, and the caller wraps them in the RTP header.
     /// </summary>
     public interface IRTPPacketizer
     {
         /// <summary>
-        /// A frame's payloads, each written to the writer, of the RTP timestamp given or of others its payload format says;
-        /// the last of the frame marked, as the format says.
+        /// Writes a frame's payloads to the writer, each with the RTP timestamp given or with others its payload format
+        /// specifies; the frame's last payload is marked as the format specifies.
         /// </summary>
-        /// <returns>False where the writer did not send a packet of it.</returns>
+        /// <returns>False if the writer failed to send any of its packets.</returns>
         bool Packetize(ReadOnlySpan<byte> frame, uint timestamp, IRTPPayloadWriter writer);
 
         /// <summary>
-        /// Whether a decoder given the frame, and nothing before it, could start on it: of video, a key frame, or the
+        /// Whether a decoder given the frame, and nothing before it, could start on it: for video, a key frame, or the
         /// parameter sets or sequence header sent before one - H.264's IDR or SPS, H.265's and H.266's IRAP or parameter
-        /// sets, AV1's sequence header, a key frame of VP8 or VP9, an I-VOP of MPEG-4 Visual; of audio and of images, every
-        /// frame. Where a viewer joining is to start.
+        /// sets, AV1's sequence header, a VP8 or VP9 key frame, an MPEG-4 Visual I-VOP; for audio and images, every frame.
+        /// This is where a joining viewer should start.
         /// </summary>
         bool IsKeyFrame(ReadOnlySpan<byte> frame);
     }
 
     /// <summary>
-    /// A packetizer of NAL units - of H.264, H.265 and H.266, those of <see cref="RTPPayloadFormats.CreatePacketizer"/> - that
-    /// takes an access unit's NAL units apart, as a demultiplexer or an encoder gives them, not joined in Annex B first: the
-    /// same packets, of no copy of the access unit.
+    /// A NAL unit packetizer - those that <see cref="RTPPayloadFormats.CreatePacketizer"/> returns for H.264, H.265 and
+    /// H.266 - that accepts an access unit as separate NAL units, as a demultiplexer or an encoder produces them, instead
+    /// of joined in Annex B first: the same packets, without copying the access unit.
     /// </summary>
     public interface IRTPNalUnitPacketizer : IRTPPacketizer
     {
         /// <summary>
-        /// An access unit's NAL units, in decoding order, each of no start code - one of 3 or 4 bytes is passed over -
-        /// written to the writer as of <see cref="IRTPPacketizer.Packetize"/>; the last packet marked. The NAL units are
-        /// the caller's again once it returns.
+        /// Writes an access unit's NAL units, in decoding order, each without a start code - a 3- or 4-byte one is
+        /// skipped - to the writer as <see cref="IRTPPacketizer.Packetize"/> does; the last packet is marked. The caller
+        /// gets the NAL units back once it returns.
         /// </summary>
-        /// <returns>False where the writer did not send a packet of it.</returns>
+        /// <returns>False if the writer failed to send any of its packets.</returns>
         bool Packetize(IReadOnlyList<ReadOnlyMemory<byte>> nalUnits, uint timestamp, IRTPPayloadWriter writer);
 
-        /// <summary>Of <see cref="IRTPPacketizer.IsKeyFrame"/>, of an access unit's NAL units apart.</summary>
+        /// <summary><see cref="IRTPPacketizer.IsKeyFrame"/> for an access unit given as separate NAL units.</summary>
         bool IsKeyFrame(IReadOnlyList<ReadOnlyMemory<byte>> nalUnits);
     }
 
-    /// <summary>Where a packetizer's payloads go: of each, a packet of the caller's RTP header, its next sequence number.</summary>
+    /// <summary>Where a packetizer's payloads go: each becomes a packet with the caller's RTP header and its next sequence number.</summary>
     public interface IRTPPayloadWriter
     {
         /// <summary>
-        /// The largest payload a packet is to take: of the MTU, room for the IP, UDP and RTP headers, and of whatever else
-        /// wraps a packet - header extensions, SRTP, RTX, FEC, the interleaved framing of RTSP.
+        /// The largest payload a packet should carry: the MTU minus room for the IP, UDP and RTP headers, and for whatever
+        /// else wraps a packet - header extensions, SRTP, RTX, FEC, RTSP's interleaved framing.
         /// </summary>
         int MaxPayload { get; }
 
-        /// <summary>Sends a payload, of its RTP timestamp and marker. False of none sent. The payload is the packetizer's again once it returns.</summary>
+        /// <summary>Sends a payload with its RTP timestamp and marker. False if it was not sent. The packetizer gets the payload back once it returns.</summary>
         bool Write(ReadOnlySpan<byte> payload, uint timestamp, bool marker);
     }
 
     /// <summary>
-    /// A writer that takes a payload in two parts - the payload format's header, then the frame's data - and puts them
-    /// together itself as it makes the packet: of a frame cut into packets, a copy of its data fewer than of
-    /// <see cref="IRTPPayloadWriter.Write"/>. Packetizers use it where a writer has it.
+    /// A writer that accepts a payload in two parts - the payload format's header, then the frame's data - and joins
+    /// them itself while building the packet: for a frame split into packets, this saves one copy of its data compared
+    /// with <see cref="IRTPPayloadWriter.Write"/>. Packetizers use it when a writer implements it.
     /// </summary>
     public interface IRTPPayloadPartsWriter : IRTPPayloadWriter
     {
         /// <summary>
-        /// Sends a payload of its header and data, of its RTP timestamp and marker - of at most <see cref="IRTPPayloadWriter.MaxPayload"/>
-        /// bytes together. False of none sent. Both are the packetizer's again once it returns.
+        /// Sends a payload made of a header and data, with its RTP timestamp and marker - at most <see cref="IRTPPayloadWriter.MaxPayload"/>
+        /// bytes together. False if it was not sent. The packetizer gets both back once it returns.
         /// </summary>
         bool Write(ReadOnlySpan<byte> header, ReadOnlySpan<byte> data, uint timestamp, bool marker);
     }
 
     /// <summary>
-    /// The encoded frames of the packets of a stream, of a payload format: one of <see cref="RTPPayloadFormats.CreateDepacketizer"/>
-    /// a source, given its packets in order - reordered, of the retransmissions of those lost in their places - on one
-    /// thread at a time.
+    /// Reassembles the encoded frames of a stream from its packets for a payload format: create one per source with
+    /// <see cref="RTPPayloadFormats.CreateDepacketizer"/>, and give it the packets in order - reordered, with
+    /// retransmissions of lost packets in their places - from one thread at a time.
     /// </summary>
     public interface IRTPDepacketizer
     {
         /// <summary>
-        /// A packet, of its payload, sequence number, timestamp and marker: of each frame it makes whole,
-        /// <see cref="IRTPFrameSink.Frame"/>; of one dropped, of a packet lost, <see cref="IRTPFrameSink.Lost"/>. The payload
-        /// is the caller's again once it returns.
+        /// Takes a packet's payload, sequence number, timestamp and marker: calls <see cref="IRTPFrameSink.Frame"/> for each
+        /// frame it completes, and <see cref="IRTPFrameSink.Lost"/> for each frame dropped because a packet was lost. The
+        /// caller gets the payload back once it returns.
         /// </summary>
         void Depacketize(ReadOnlySpan<byte> payload, ushort sequenceNumber, uint timestamp, bool marker, IRTPFrameSink sink);
     }
 
     /// <summary>
-    /// A depacketizer that reads the RTP header extensions of its payload format: given a packet's before the packet's
-    /// <see cref="IRTPDepacketizer.Depacketize"/>. Of JPEG, the extension of ONVIF of an image's size - of one larger than
-    /// 2040 pixels, of none in the JPEG header (ONVIF Streaming Specification, JPEG over RTP) - alone or after ONVIF's
-    /// replay extension.
+    /// A depacketizer that reads the RTP header extensions of its payload format: each packet's extension is given to it
+    /// before <see cref="IRTPDepacketizer.Depacketize"/> is called for that packet. For JPEG, ONVIF's extension with an
+    /// image's size - for images larger than 2040 pixels, which have no size in the JPEG header (ONVIF Streaming
+    /// Specification, JPEG over RTP) - on its own or after ONVIF's replay extension.
     /// </summary>
     public interface IRTPHeaderExtensionReader
     {
         /// <summary>
-        /// A packet's header extension (RFC 3550 5.3.1): its 16 bits defined of the profile, and its data after its length.
-        /// One not of the format is passed over; the data is the caller's again once it returns.
+        /// Reads a packet's header extension (RFC 3550 5.3.1): its 16 profile-defined bits, and its data after the length.
+        /// An extension not used by the format is skipped; the caller gets the data back once it returns.
         /// </summary>
         void ReadHeaderExtension(ushort profile, ReadOnlySpan<byte> data);
     }
@@ -125,12 +126,12 @@ namespace SharpRTP
     /// <summary>Where a depacketizer's frames go.</summary>
     public interface IRTPFrameSink
     {
-        /// <summary>A frame whole, of its bytes - the depacketizer's own again once it returns - and its RTP timestamp.</summary>
+        /// <summary>A complete frame, with its bytes - which the depacketizer reuses once this returns - and its RTP timestamp.</summary>
         void Frame(byte[] buffer, int offset, int count, uint timestamp);
 
         /// <summary>
-        /// A frame dropped, of a packet lost - or, of VP8, VP9 and AV1, of no key frame or sequence header before it: of
-        /// video, a key frame to be asked for.
+        /// A frame was dropped because a packet was lost - or, for VP8, VP9 and AV1, because no key frame or sequence
+        /// header came before it: for video, a key frame should be requested.
         /// </summary>
         void Lost();
     }

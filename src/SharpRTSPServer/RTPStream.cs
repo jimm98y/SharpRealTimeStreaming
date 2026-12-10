@@ -193,8 +193,8 @@ namespace SharpRTSPServer
         public uint OctetCount { get; set; } = 0;
 
         /// <summary>
-        /// The middle of the timestamp of the last sender report sent on this stream, and when it
-        /// went out.
+        /// The middle 32 bits of the NTP timestamp of the last sender report sent on this stream, and
+        /// when it went out.
         /// </summary>
         /// <remarks>
         /// A receiver echoes the first of these back and says how long it held the report. With what

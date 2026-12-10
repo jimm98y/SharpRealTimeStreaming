@@ -27,8 +27,8 @@ using System.Threading;
 namespace SharpRTSPClient.Tests
 {
     /// <summary>
-    /// Audio as other servers send it: G.722 of its static payload type, as MediaMTX describes it, and G.726 of AAL2's
-    /// packing, as ffmpeg's encoder publishes it - each played, and of AAL2 handed out packed as RFC 3551 packs it.
+    /// Audio as other servers send it: G.722 with its static payload type, as MediaMTX describes it, and G.726 with AAL2
+    /// packing, as ffmpeg's encoder publishes it - each is played, and AAL2 is handed out repacked the way RFC 3551 packs it.
     /// </summary>
     [TestClass]
     public class OtherAudioCodecsTests
@@ -56,7 +56,7 @@ namespace SharpRTSPClient.Tests
             return packet;
         }
 
-        // the codec the client reported, and the frames it handed out, of a stream of one audio track
+        // the codec the client reported, and the frames it handed out, for a stream with one audio track
         private static (string Codec, List<byte[]> Frames) Play(string media, IReadOnlyList<byte[]> packets)
         {
             using var server = new FakeRtspServer(SdpHeader + media)
@@ -85,7 +85,7 @@ namespace SharpRTSPClient.Tests
         [TestMethod]
         public void G722OfItsStaticPayloadTypeIsPlayed()
         {
-            // as MediaMTX describes it: of the static payload type, its RTP clock of 8000 (RFC 3551 4.5.2)
+            // as MediaMTX describes it: the static payload type, with an RTP clock of 8000 (RFC 3551 4.5.2)
             var payloads = Enumerable.Range(0, 3).Select(i => Enumerable.Range(0, 160).Select(b => (byte)(b + i)).ToArray()).ToArray();
             var (codec, frames) = Play(
                 "m=audio 0 RTP/AVP 9\r\na=rtpmap:9 G722/8000\r\na=control:trackID=0\r\n",
@@ -106,8 +106,8 @@ namespace SharpRTSPClient.Tests
             CollectionAssert.AreEqual(payload, frames.Single());
         }
 
-        // codewords of a number of bits packed from each octet's most significant bit, as AAL2 packs them (ITU-T I.366.2),
-        //  or from its least, as RFC 3551 4.5.4 does
+        // codewords of the given number of bits, packed starting at each octet's most significant bit, as AAL2 packs them
+        //  (ITU-T I.366.2), or at its least significant bit, as RFC 3551 4.5.4 does
         private static byte[] Pack(int[] codewords, int bits, bool fromMostSignificant)
         {
             var packed = new byte[codewords.Length * bits / 8];
@@ -132,7 +132,7 @@ namespace SharpRTSPClient.Tests
         {
             int bits = rate / 8;
             var random = new Random(rate);
-            // 20 ms of 8000 codewords a second
+            // 20 ms at 8000 codewords a second
             var codewords = Enumerable.Range(0, 2).Select(_ => Enumerable.Range(0, 160).Select(__ => random.Next(1 << bits)).ToArray()).ToArray();
             var (codec, frames) = Play(
                 $"m=audio 0 RTP/AVP 96\r\na=rtpmap:96 AAL2-G726-{rate}/8000\r\na=control:trackID=0\r\n",

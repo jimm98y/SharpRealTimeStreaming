@@ -176,7 +176,7 @@ namespace SharpRTSPClient.Tests
         [TestMethod]
         [DataRow("a=fmtp:96 max-fr=30; max-fs=3600\r\n", 30, 3600)]
         [DataRow("a=fmtp:96 max-fs=1200\r\n", 0, 1200)]
-        [DataRow("", 0, 0)] // no fmtp at all is no limit of either
+        [DataRow("", 0, 0)] // no fmtp at all means no limit on either
         public void VP8LimitsAreTakenFromTheFmtp(string fmtp, int expectedFrameRate, int expectedFrameSize)
         {
             string sdp =

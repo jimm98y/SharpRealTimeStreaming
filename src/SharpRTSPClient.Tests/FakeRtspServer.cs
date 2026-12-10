@@ -57,7 +57,7 @@ namespace SharpRTSPClient.Tests
             get { lock (_requestsLock) { return _rawRequests.ToArray(); } }
         }
 
-        /// <param name="address">The address listened on: IPv4 loopback unless given, IPv6 loopback for a server only IPv6 reaches.</param>
+        /// <param name="address">The address listened on: IPv4 loopback unless given; IPv6 loopback for a server that only IPv6 reaches.</param>
         public FakeRtspServer(string sdp, IPAddress address = null)
         {
             _sdp = sdp;
@@ -87,7 +87,7 @@ namespace SharpRTSPClient.Tests
         public string RotateNonceAfter { get; set; }
 
         /// <summary>
-        /// RTP packets sent interleaved once PLAY is answered, each on its channel, as a server of RTP over TCP sends them.
+        /// RTP packets sent interleaved once PLAY is answered, each on its channel, as a server sending RTP over TCP does.
         /// </summary>
         public IReadOnlyList<(byte Channel, byte[] Packet)> RtpAfterPlay { get; set; }
 

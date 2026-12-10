@@ -98,7 +98,7 @@ namespace SharpRTSPServer.Tests
             Assert.Contains("a=rtpmap:97 VP9/90000", sdp, sdp);
             Assert.Contains("a=control:trackID=1", sdp, sdp);
 
-            // nothing known of the profile yet, so nothing claimed about it
+            // the profile is not known yet, so nothing is claimed about it
             Assert.DoesNotContain("profile-id", sdp, sdp);
             Assert.IsTrue(track.IsReady, "VP9 has nothing out of band to wait for");
         }
@@ -255,8 +255,8 @@ namespace SharpRTSPServer.Tests
 
             try
             {
-                // a superframe of them (VP9 Annex B): the frames, then their sizes between two markers - 0b110, sizes
-                //  of 1 byte, 2 frames
+                // sent as a superframe (VP9 Annex B): the frames, then their sizes between two markers - 0b110,
+                // 1 byte sizes, 2 frames
                 byte[] packet = Assert.ContainsSingle(packets).ToArray();
                 Assert.AreEqual(0x0C, packet[12] & 0x0C, "the picture begins and ends in the packet");
                 Assert.AreEqual(0x80, packet[1] & 0x80, "and it ends the picture");

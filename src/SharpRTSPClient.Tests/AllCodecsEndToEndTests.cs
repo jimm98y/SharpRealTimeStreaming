@@ -31,9 +31,9 @@ using SharpRTSPServer;
 namespace SharpRTSPClient.Tests
 {
     /// <summary>
-    /// Each codec of the server's tracks, played by the client: the frames the client hands out are the frames the
-    /// server was given - of H.264, H.265 and H.266 each NAL unit apart, behind its start code; of AV1 each OBU apart,
-    /// of its size field; of JPEG the image of its scan data.
+    /// Each codec the server has a track for, played by the client: the frames the client hands out are the frames the
+    /// server was given - for H.264, H.265 and H.266 each NAL unit separately, after its start code; for AV1 each OBU
+    /// separately, with its size field; for JPEG an image with the same scan data.
     /// </summary>
     [TestClass]
     public sealed class AllCodecsEndToEndTests
@@ -60,7 +60,7 @@ namespace SharpRTSPClient.Tests
 
         private static readonly byte[] StartCode = { 0, 0, 0, 1 };
 
-        // a NAL unit of a two byte header
+        // a NAL unit with a two byte header
         private static byte[] Nal(byte first, byte second, int length, int seed)
         {
             byte[] nal = Data(length, seed, first);
@@ -68,10 +68,10 @@ namespace SharpRTSPClient.Tests
             return nal;
         }
 
-        // an OBU of no size field: its header, of its type, and its payload
+        // an OBU without a size field: its header, giving its type, and its payload
         private static byte[] Obu(int type, int length, int seed) => Data(length, seed, (byte)(type << 3));
 
-        // the OBU of its size field, as a decoder takes it
+        // the OBU with a size field added, as a decoder takes it
         private static byte[] Sized(byte[] obu)
         {
             var sized = new List<byte> { (byte)(obu[0] | 0x02) };
@@ -104,7 +104,7 @@ namespace SharpRTSPClient.Tests
             return frame;
         }
 
-        // a baseline JPEG of 4:2:0, 64x48, of its two quantization tables, and its scan data
+        // a baseline 4:2:0 JPEG, 64x48, with two quantization tables and the given scan data
         private static byte[] Jpeg(byte[] scan)
         {
             var jpeg = new List<byte> { 0xFF, 0xD8 };
@@ -120,16 +120,16 @@ namespace SharpRTSPClient.Tests
             return jpeg.ToArray();
         }
 
-        /// <summary>A codec's track, the samples of each frame fed to it, and what the client is to hand out of each.</summary>
+        /// <summary>A codec's track, the samples of each frame fed to it, and what the client should hand out for each frame.</summary>
         private sealed class Case
         {
             public ITrack Track;
             public uint Step;
             public List<byte[][]> Frames = new List<byte[][]>();
             public Func<byte[][], byte[]> Expected = samples => Concat(samples);
-            // of each frame, the client's units: of none given, not counted
+            // how many units the client hands out for each frame; when not set, the units are not counted
             public Func<byte[][], int> Units;
-            // of JPEG: the image the client makes of the headers of the RTP payload, its scan data the same
+            // for JPEG: the client builds the image from the RTP payload headers, so only its scan data is the same
             public bool ScanOnly;
         }
 
@@ -231,7 +231,7 @@ namespace SharpRTSPClient.Tests
                 }
                 case "AMR":
                 {
-                    // of 12.2 kbit/s, 244 bits of speech: of the last byte, 4 bits of padding, of zeros
+                    // 12.2 kbit/s, 244 bits of speech: the last byte ends in 4 bits of zero padding
                     byte[] Speech(int seed)
                     {
                         byte[] frame = Data(32, seed, 0x3C);
@@ -301,7 +301,7 @@ namespace SharpRTSPClient.Tests
             var arrived = new ManualResetEventSlim();
             client.ReceivedData += (s, e) =>
             {
-                // the units are the client's again once this returns
+                // the units go back to the client once this returns
                 var units = e.Data.Data.Select(u => u.ToArray()).ToList();
                 lock (received)
                 {
@@ -314,7 +314,7 @@ namespace SharpRTSPClient.Tests
             client.Connect($"rtsp://127.0.0.1:{port}/stream1", RTPTransport.TCP, "admin", "password");
             client.Play();
 
-            // the first frame until the client has one - it plays from a key frame - then the others
+            // feed the first frame until the client has one - it starts playing at a key frame - then the others
             uint timestamp = 0;
             void Feed(byte[][] samples)
             {

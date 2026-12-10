@@ -84,7 +84,7 @@ namespace SharpRTSPClient
             _rng.GetBytes(raw);
             uint ssrc = BitConverter.ToUInt32(raw, 0);
 
-            // zero goes on meaning "none" in the places this is compared against
+            // zero still means "none" wherever this value is compared
             return ssrc == 0 ? 1u : ssrc;
         }
 
@@ -101,15 +101,13 @@ namespace SharpRTSPClient
         /// Media from any track of the stream, whatever kind it is and however many there are.
         /// </summary>
         /// <remarks>
-        /// The video and audio events above report the first track of each kind, which is what a
-        /// stream usually has and how this client has always been driven. This one reports every
         /// <para>
-        /// track, and says which it is - so a second audio track, or the data describing what is in
-        /// the picture, reaches whoever asked for it.
+        /// It reports every track and says which one it is, so a second audio track, or the data describing
+        /// what is in the picture, reaches whoever asked for it.
         /// </para>
         /// <para>
-        /// The arguments are the receiving thread's own, filled again for the next packet: they and the data they hold
-        /// are valid only during the call. Copy what is kept.
+        /// The arguments belong to the receiving thread and are refilled for the next packet: they and the data they hold
+        /// are valid only during the call. Copy anything you need to keep.
         /// </para>
         /// </remarks>
         public event EventHandler<TrackDataEventArgs> ReceivedData;
@@ -215,7 +213,7 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
-        /// Puts one track to <see cref="AcceptTrack"/>.
+        /// Offers one track to <see cref="AcceptTrack"/>.
         /// </summary>
         /// <param name="candidate">
         /// The track being offered. It is already on the list - the description has to be read into
@@ -299,14 +297,14 @@ namespace SharpRTSPClient
         /// Every RTP packet that arrives, on whichever track, before it is parsed into frames.
         /// </summary>
         /// <remarks>
-        /// Every track, and saying which - so a second track of a kind, or one that is neither
         /// <para>
-        /// sound nor pictures, can be told apart from the first. There used to be a pair of these
-        /// per kind, reporting the first video track and the first audio track and nothing else.
+        /// Reports every track and says which one - so a second track of the same kind, or one that is neither
+        /// audio nor video, can be told apart from the first. There used to be a pair of these
+        /// per kind, reporting only the first video track and the first audio track.
         /// </para>
         /// <para>
-        /// The arguments are the receiving thread's own, filled again for the next packet: they and the data they hold
-        /// are valid only during the call. Copy what is kept.
+        /// The arguments belong to the receiving thread and are refilled for the next packet: they and the data they hold
+        /// are valid only during the call. Copy anything you need to keep.
         /// </para>
         /// </remarks>
         public event EventHandler<TrackRawRtpEventArgs> ReceivedRawRTP;
@@ -337,8 +335,8 @@ namespace SharpRTSPClient
         // ReceivedRawVideoRTCP and ReceivedRawAudioRTCP were here; ReceivedRawRTCP replaces them.
 
         /// <summary>
-        /// Whether the RTP of a track is put together into frames, raised as <see cref="ReceivedData"/>.
-        /// Setting it sets <see cref="ProcessVideoRTP"/> and <see cref="ProcessAudioRTP"/> too; it alone is of the other tracks.
+        /// Whether a track's RTP is assembled into frames and raised as <see cref="ReceivedData"/>.
+        /// Setting it also sets <see cref="ProcessVideoRTP"/> and <see cref="ProcessAudioRTP"/>; for the other tracks, only this setting applies.
         /// </summary>
         public bool ProcessRTP
         {
@@ -348,14 +346,14 @@ namespace SharpRTSPClient
         private bool _processRTP = true;
 
         /// <summary>
-        /// Whether the RTP of the video tracks is put together into frames. A client that forwards the video's RTP as it is,
-        /// <see cref="ReceivedRawRTP"/>, and decodes the audio's frames processes the audio alone: of the video, each frame
-        /// put together would be work for nothing.
+        /// Whether the video tracks' RTP is assembled into frames. A client that forwards the video RTP unchanged through
+        /// <see cref="ReceivedRawRTP"/> and decodes only the audio frames should process only the audio: assembling the
+        /// video frames would be wasted work.
         /// </summary>
         public bool ProcessVideoRTP { get; set; } = true;
 
         /// <summary>
-        /// Whether the RTP of the audio tracks is put together into frames.
+        /// Whether the audio tracks' RTP is assembled into frames.
         /// </summary>
         public bool ProcessAudioRTP { get; set; } = true;
         // ReceivedRawVideoRTP and ReceivedRawAudioRTP were here; ReceivedRawRTP replaces them.
@@ -448,7 +446,7 @@ namespace SharpRTSPClient
         private IRtspTransport _rtspSocket; // RTSP connection
         private volatile RtspStatus _rtspSocketStatus = RtspStatus.WaitingToConnect;
         
-        // this wraps around a the RTSP tcpSocket stream
+        // this wraps around the RTSP tcpSocket stream
         private RtspListener _rtspClient;
         private RTPTransport _rtpTransport = RTPTransport.UDP; // Mode, either RTP over UDP or RTP over TCP using the RTSP socket
 
@@ -636,11 +634,12 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
-        /// The depacketizers this client reads tracks of, of their encoding names of any case, each made of the format of
-        /// the track it reads: at first SharpRTP's, of <see cref="RTPPayloadFormats.Depacketizers"/>. One set adds a codec,
-        /// or replaces the one of its name; one removed is a codec this client does not play. A codec added is taken of a
-        /// video, audio or application section alike, its encoding name in capitals, and its frames are reported whole by
-        /// <see cref="ReceivedData"/>. Read as the session's description is: change it before <c>Connect</c>.
+        /// The depacketizers this client uses to read tracks, keyed by encoding name (case-insensitive); each is created
+        /// from the payload format of the track it reads. Initially SharpRTP's, from <see cref="RTPPayloadFormats.Depacketizers"/>.
+        /// Setting an entry adds a codec or replaces the one with that name; removing one means this client does not play
+        /// that codec. An added codec is accepted in a video, audio or application section alike, with its encoding name
+        /// in capitals, and its frames are reported whole by <see cref="ReceivedData"/>. It is read when the session's
+        /// description is read, so change it before <c>Connect</c>.
         /// </summary>
         public IDictionary<string, Func<RTPPayloadFormat, IRTPDepacketizer>> Depacketizers { get; } = CreateDepacketizers();
 
@@ -653,8 +652,8 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
-        /// The static payload types of RFC 3551 (6), of their encoding names, clock rates and channels: of a section of no
-        /// rtpmap, the codec of its payload type.
+        /// The static payload types of RFC 3551 (section 6), with their encoding names, clock rates and channel counts:
+        /// for a section with no rtpmap, this gives the codec from its payload type.
         /// </summary>
         private static readonly IReadOnlyDictionary<int, (string Name, int ClockRate, int Channels)> StaticPayloadTypes = new Dictionary<int, (string, int, int)>
         {
@@ -689,7 +688,7 @@ namespace SharpRTSPClient
         /// </summary>
         public RTSPClient()
         {
-            // Over this client's own logger, read per message, so assigning Logger later works.
+            // Writes to this client's own Logger, read for each message, so assigning Logger later works.
             _loggerFactory = new CustomLoggerFactory(() => Logger);
             _logger = _loggerFactory.CreateLogger<RTSPClient>();
         }
@@ -734,8 +733,8 @@ namespace SharpRTSPClient
         /// <param name="autoReconnect">
         /// When the connection to a session that was playing is lost, connect again. With media over
         /// UDP or multicast the session carries on, if the server still has it; otherwise it is set
-        /// up anew, tracks announced again. Once for each loss; if it fails, <see cref="Stopped"/>
-        /// says why.
+        /// up again and the tracks are announced again. It tries once per loss; if that fails,
+        /// <see cref="Stopped"/> says why.
         /// </param>
         /// <remarks>
         /// Which of the offered tracks are set up is <see cref="AcceptTrack"/>, set before this is
@@ -768,8 +767,8 @@ namespace SharpRTSPClient
         /// <param name="autoReconnect">
         /// When the connection to a session that was playing is lost, connect again. With media over
         /// UDP or multicast the session carries on, if the server still has it; otherwise it is set
-        /// up anew, tracks announced again. Once for each loss; if it fails, <see cref="Stopped"/>
-        /// says why.
+        /// up again and the tracks are announced again. It tries once per loss; if that fails,
+        /// <see cref="Stopped"/> says why.
         /// </param>
         public void Connect(
             Uri uri,
@@ -800,8 +799,8 @@ namespace SharpRTSPClient
         /// <param name="autoReconnect">
         /// When the connection to a session that was playing is lost, connect again. With media over
         /// UDP or multicast the session carries on, if the server still has it; otherwise it is set
-        /// up anew, tracks announced again. Once for each loss; if it fails, <see cref="Stopped"/>
-        /// says why.
+        /// up again and the tracks are announced again. It tries once per loss; if that fails,
+        /// <see cref="Stopped"/> says why.
         /// </param>
         public void Connect(
             Uri uri,
@@ -877,7 +876,7 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
-        /// The RTSP connection made, and a listener started on it for the server's messages.
+        /// Makes the RTSP connection and starts a listener on it for the server's messages.
         /// </summary>
         /// <returns>Null when connected; otherwise why not, for the caller to report.</returns>
         private StoppedReason? OpenConnection()
@@ -912,7 +911,7 @@ namespace SharpRTSPClient
                 _rtspClient = new RtspListener(_rtspSocket, _loggerFactory.CreateLogger<RtspListener>())
                 {
                     AutoReconnect = false,
-                    // the packets handled of the receiving thread, each of a using: none kept after its event
+                    // messages are handled on the receiving thread and used only during their event: none is kept afterwards
                     ReuseDataMessages = true,
                 };
             }
@@ -963,10 +962,6 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
-        /// Attempt to reconnect when a connection to the server is lost.
-        /// </summary>
-        /// <exception cref="InvalidOperationException">Reconnect can only be called after calling Connect.</exception>
-        /// <summary>
         /// Disposes a transport that has already been stopped.
         /// </summary>
         /// <remarks>
@@ -988,6 +983,10 @@ namespace SharpRTSPClient
             }
         }
 
+        /// <summary>
+        /// Attempt to reconnect when a connection to the server is lost.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Reconnect can only be called after calling Connect.</exception>
         public void TryReconnect()
         {
             if (_uri == null)
@@ -1140,8 +1139,8 @@ namespace SharpRTSPClient
             // the listener does on theirs, and the second finds the transports already released.
             // Nothing done under the lock waits for another thread or calls the caller's code: the
             // transports and the listener only close their sockets, the timers do not wait for their
-            // callbacks, and the locks taken inside are held for no call. Keep it so, or a thread
-            // that waits here while one waits on it is a deadlock; raise Stopped after, not within.
+            // callbacks, and the locks taken inside are not held across any call. Keep it that way, or
+            // a thread waiting here while another waits on it deadlocks; raise Stopped afterwards, not inside.
             lock (_teardownLock)
             {
                 // before the connection is closed below, which the watchdog would otherwise report as lost
@@ -1210,7 +1209,7 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
-        /// Somewhere for a track's media to arrive, of whichever sort was asked for.
+        /// Creates a transport for a track's media to arrive on, using whichever transport type was requested.
         /// </summary>
         /// <remarks>
         /// One per track, because two tracks arriving on one pair of ports or one pair of interleaved
@@ -1326,7 +1325,7 @@ namespace SharpRTSPClient
             return report.Slice(0, WriteRtcpReceiverReport(report, ssrc, aboutSsrc, channel, new ReceiverReport())).ToArray();
         }
 
-        /// <summary>The receiver report of <see cref="BuildRtcpReceiverReport(uint, uint, ChannelState)"/>, written into <paramref name="packet"/>: its length.</summary>
+        /// <summary>Writes the receiver report of <see cref="BuildRtcpReceiverReport(uint, uint, ChannelState)"/> into <paramref name="packet"/> and returns its length.</summary>
         internal int WriteRtcpReceiverReport(Span<byte> packet, uint ssrc, uint aboutSsrc, ChannelState channel, ReceiverReport receiverReport)
         {
             receiverReport.SSRC = ssrc;
@@ -1344,7 +1343,7 @@ namespace SharpRTSPClient
             return RTCPUtilities.WriteReceiverReport(packet, receiverReport);
         }
 
-        // of reports parsed of no track: the tests'
+        // used for reports parsed without a track, as the tests do
         private readonly RtcpReuse _rtcpReuse = new RtcpReuse();
 
         /// <summary>
@@ -1443,8 +1442,8 @@ namespace SharpRTSPClient
                     return;
                 }
 
-                // Of a header extension: of ONVIF's replay extension (ONVIF Streaming 6.3), when the frames from here on
-                // were taken; of others, what the payload format reads of it - of JPEG, ONVIF's of an image's size.
+                // A header extension: ONVIF's replay extension (ONVIF Streaming 6.3) gives when the frames from here on
+                // were captured; for others, the payload format reads what it needs - for JPEG, ONVIF's image size extension.
                 ReadOnlySpan<byte> extension = rtpPacket.Extension;
                 if (extension.Length >= 4)
                 {
@@ -1454,15 +1453,15 @@ namespace SharpRTSPClient
                     (track.Depacketizer as IRTPHeaderExtensionReader)?.ReadHeaderExtension((ushort)((extension[0] << 8) | extension[1]), extension.Slice(4));
                 }
 
-                // Of each frame this makes whole, ReceivedData, before it returns. A frame of a packet lost is dropped,
-                // and a picture of VP8, VP9 or AV1 before its stream's first key frame: a decoder makes nothing of them.
+                // Raises ReceivedData for each frame this completes, before it returns. A frame with a lost packet is dropped,
+                // as is a VP8, VP9 or AV1 picture before the stream's first key frame: a decoder cannot use them.
                 track.Depacketizer.Depacketize(rtpPacket.Payload, (ushort)rtpPacket.SequenceNumber, rtpPacket.Timestamp, rtpPacket.IsMarker, track.Frames);
             }
         }
 
         /// <summary>
-        /// A frame of a track made whole: <see cref="ReceivedData"/>, of its units, its RTP timestamp, and when it was taken -
-        /// of the sender's reports where there are any, of ONVIF's replay extension where not.
+        /// A track's frame is complete: raises <see cref="ReceivedData"/> with its units, its RTP timestamp, and when it was
+        /// captured - from the sender's reports where there are any, otherwise from ONVIF's replay extension.
         /// </summary>
         internal void FrameReceived(ClientTrack track, List<ReadOnlyMemory<byte>> units, uint rtpTimestamp, DateTime clock)
         {
@@ -1477,7 +1476,7 @@ namespace SharpRTSPClient
             ReceivedData?.Invoke(this, (track.RtpReuse.TrackData ??= new TrackDataEventArgs()).Set(track.Index, track.Kind, track.Codec, simple));
         }
 
-        /// <summary>A frame of a track dropped, of a packet lost - or before the first key frame of VP8, VP9 or AV1.</summary>
+        /// <summary>A track's frame was dropped because a packet was lost - or because it came before the first VP8, VP9 or AV1 key frame.</summary>
         internal void FrameLost(ClientTrack track)
         {
             if (_logger.IsEnabled(LogLevel.Debug))
@@ -1485,8 +1484,8 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
-        /// The depacketizer of <see cref="Depacketizers"/> of a track's codec, and where its frames go; of a codec it has none
-        /// of, or a format it cannot read, neither, and the track is not one this client can play.
+        /// Sets up a track's depacketizer from <see cref="Depacketizers"/> for its codec, and where its frames go. For a codec
+        /// with no entry, or a format the depacketizer cannot read, neither is set, and the track is not one this client can play.
         /// </summary>
         private void UseDepacketizer(ClientTrack track, string codec, int clockRate, int channels, string formatParameters)
         {
@@ -1517,14 +1516,15 @@ namespace SharpRTSPClient
                 "AAL2-G726-16" or "AAL2-G726-24" or "AAL2-G726-32" or "AAL2-G726-40" => FrameUnits.Aal2G726,
                 _ => FrameUnits.Whole,
             };
-            // of AAL2-G726, the bits of a codeword of its rate: 16 kbit/s of 8000 codewords a second, 2
+            // for AAL2-G726, the bits per codeword from its rate: 16 kbit/s at 8000 codewords a second is 2
             int bitsPerCodeword = units == FrameUnits.Aal2G726 ? int.Parse(name.Substring("AAL2-G726-".Length), CultureInfo.InvariantCulture) / 8 : 0;
             track.Frames = new TrackFrames(this, track, units, bitsPerCodeword);
         }
 
         /// <summary>
-        /// Of an AudioSpecificConfig in hex (ISO 14496-3 1.6.2.1), as an fmtp's config: its object type, sampling frequency
-        /// index, sampling frequency of an index of 15, and channel configuration. Of none, or one that cannot be read, zeros.
+        /// Reads an AudioSpecificConfig in hex (ISO 14496-3 1.6.2.1), as given in an fmtp's config: its object type, sampling
+        /// frequency index, the explicit sampling frequency when the index is 15, and channel configuration. Returns zeros
+        /// when there is none or it cannot be read.
         /// </summary>
         private static (int ObjectType, int FrequencyIndex, int SamplingFrequency, int ChannelConfiguration) ReadAudioSpecificConfig(string config)
         {
@@ -1601,7 +1601,7 @@ namespace SharpRTSPClient
                 if (!ProcessRTCP)
                     return;
 
-                // the replies protected already, of the thread's buffer: sent before the next report is parsed
+                // the replies are already protected and live in the thread's buffer: send them before the next report is parsed
                 var reports = ParseRTCPAndGenerateResponse(rtcpData, SsrcOf(track), track.Rtcp, track.Context, track.RtcpReuse);
                 for (int i = 0; i < reports.Count; i++)
                 {
@@ -1628,8 +1628,9 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
-        /// The reports of an RTCP packet read, and the receiver reports due in answer: written into the receiving thread's
-        /// own buffer, as SRTCP where <paramref name="context"/> is given, and valid until its next call of the same reuse.
+        /// Reads the reports in an RTCP packet and returns the receiver reports due in answer: they are written into the
+        /// receiving thread's own buffer, as SRTCP when <paramref name="context"/> is given, and stay valid until the next
+        /// call with the same reuse.
         /// </summary>
         internal IReadOnlyList<ReadOnlyMemory<byte>> ParseRTCPAndGenerateResponse(Memory<byte> data, uint ssrc, ChannelState channel, SrtpSessionContext context = null, RtcpReuse reuse = null)
         {
@@ -1649,7 +1650,7 @@ namespace SharpRTSPClient
             // Everything below is parsed straight off the wire, so every read has to be bounds checked -
             // on UDP transport these datagrams can come from anyone who can reach the port.
 
-            // There can be multiple RTCP packets transmitted together. Loop ever each one
+            // There can be multiple RTCP packets transmitted together. Loop over each one
             int packetIndex = 0;
             var span = data.Span;
 
@@ -1680,7 +1681,7 @@ namespace SharpRTSPClient
                 // 204 = APP = Application Specific Method
                 // 207 = XR = Extended Reports
 
-                // of debug logging alone: the arguments are boxed into an array of each call
+                // only when debug logging is on: the arguments are boxed into an array on each call
                 if (_logger.IsEnabled(LogLevel.Debug))
                     _logger.LogDebug("RTCP Data. PacketType={rtcpPacketType} SSRC={ssrc}", rtcpPacketType, rtcpSsrc);
 
@@ -1689,7 +1690,7 @@ namespace SharpRTSPClient
                     // We have received a Sender Report
                     // Use it to convert the RTP timestamp into the UTC time
 
-                    // all of its 28 bytes, its packet count among them (RFC 3550 6.4.1)
+                    // all 28 bytes of it, including its packet count (RFC 3550 6.4.1)
                     SenderReport senderReport = reuse.SenderReport;
                     if (!RTCPUtilities.TryReadSenderReport(span.Slice(packetIndex, rtcpPacketLength), senderReport))
                     {
@@ -1703,7 +1704,7 @@ namespace SharpRTSPClient
 
                         // What makes the two streams of a session comparable: this pairs a wall clock
                         // time with the RTP timestamp of that same instant on this stream.
-                        // Of a sender that has sent nothing yet, there is no stream to pair it with.
+                        // A sender that has sent nothing yet has no stream to pair it with.
                         if (!channel.RecordSenderReport(time, rtpTimestamp, senderPacketCount) && _logger.IsEnabled(LogLevel.Debug))
                         {
                             _logger.LogDebug("Sender report of no packets sent yet, its RTP timestamp {rtpTimestamp} not used", rtpTimestamp);
@@ -1720,7 +1721,7 @@ namespace SharpRTSPClient
                         // Send a Receiver Report, if one is due. Answering every sender report meant
                         // reporting at whatever rate the far end chose, which for a server that
                         // reports per frame is a report per frame back.
-                        // Each written after the last in the buffer, with the room SRTCP adds.
+                        // Each is written after the previous one in the buffer, leaving the room SRTCP adds.
                         if (replyBuffer.Length - replyOffset < 256)
                         {
                             _logger.LogWarning("Too many RTCP Sender Reports in one packet to answer them all");
@@ -1735,7 +1736,7 @@ namespace SharpRTSPClient
 #if NET8_0_OR_GREATER
                                 protectedOk = context.EncodeRtcpContext.ProtectRtcp(reply, length, out length) == 0;
 #else
-                                // in place only at an array's start here: of a copy
+                                // here it works in place only at an array's start, so protect a copy
                                 byte[] srtcp = ProtectRtcp(context, reply.Slice(0, length).ToArray());
                                 srtcp.CopyTo(reply);
                                 length = srtcp.Length;
@@ -1825,7 +1826,7 @@ namespace SharpRTSPClient
             ResponseReceived(message);
 
             // The answer to whether the server still has the session, asked on a new connection. A
-            // challenge goes the usual way below, the request sent again with credentials asking it.
+            // challenge is handled the usual way below: the request is sent again with credentials.
             if (message.ReturnCode != 401 && TakeResumeProbe(message.OriginalRequest))
             {
                 ResumeAnswered(message);
@@ -2032,7 +2033,7 @@ namespace SharpRTSPClient
                     }
                 }
 
-                // Check if we have another SETUP command to send, then remote it from the list
+                // Check if we have another SETUP command to send, then remove it from the list
                 RtspRequestSetup nextSetup = null;
                 lock (_setupMessagesLock)
                 {
@@ -2141,8 +2142,8 @@ namespace SharpRTSPClient
                     }
 
                     // Some cameras are a mess with the payload type - an H.265 stream described as H.264 [some
-                    // Bosch] - so the codec is the rtpmap's of the fmtp's payload type; of a static payload type
-                    // of none, RFC 3551's of it. Its depacketizer is the one of Depacketizers of that name.
+                    // Bosch] - so the codec is taken from the rtpmap for the fmtp's payload type; for a static payload
+                    // type with no rtpmap, from RFC 3551. Its depacketizer is the entry in Depacketizers with that name.
                     string payloadName = string.Empty;
                     int clockRate = DEFAULT_VIDEO_CLOCK_RATE;
                     string formatParameters = null;
@@ -2150,7 +2151,7 @@ namespace SharpRTSPClient
                     {
                         payloadName = rtpmap.EncodingName.ToUpperInvariant();
                         clockRate = ClockRateOf(rtpmap, DEFAULT_VIDEO_CLOCK_RATE);
-                        // of H.265 and H.266, of a sprop-max-don-diff, each NAL unit's DONL is read
+                        // for H.265 and H.266 with a sprop-max-don-diff, each NAL unit's DONL is read
                         formatParameters = fmtp?.FormatParameter;
                     }
                     else if (StaticPayloadTypes.TryGetValue(media.PayloadType, out var known))
@@ -2308,7 +2309,7 @@ namespace SharpRTSPClient
                             setupMessage.AddAuthorization(_authentication, _uri, _rtspSocket.NextCommandIndex());
                             if (_playbackSession) { setupMessage.AddRequireOnvifRequest(); }
 
-                            // Add SETUP message to list of mesages to send
+                            // Add SETUP message to list of messages to send
                             lock (_setupMessagesLock)
                             {
                                 _setupMessages.Enqueue(setupMessage);
@@ -2356,8 +2357,8 @@ namespace SharpRTSPClient
 
                     IStreamConfigurationData streamConfigurationData = null;
 
-                    // The codec of a static payload type is RFC 3551's of it, whatever an rtpmap says; of a
-                    // dynamic one, the rtpmap's. Its depacketizer is the one of Depacketizers of that name.
+                    // A static payload type's codec comes from RFC 3551, whatever an rtpmap says; a dynamic
+                    // one's comes from the rtpmap. Its depacketizer is the entry in Depacketizers with that name.
                     int clockRate = audioTrack.Rtcp.ClockRate;
                     int channels = 1;
                     if (media.PayloadType < 96)
@@ -2365,7 +2366,7 @@ namespace SharpRTSPClient
                         if (StaticPayloadTypes.TryGetValue(media.PayloadType, out var known))
                         {
                             audioTrack.Codec = known.Name;
-                            // of G.722, a clock of 8000 though it samples at 16 kHz (RFC 3551 4.5.2)
+                            // G.722 has a clock rate of 8000 even though it samples at 16 kHz (RFC 3551 4.5.2)
                             clockRate = audioTrack.Rtcp.ClockRate = known.ClockRate;
                             channels = known.Channels;
                         }
@@ -2382,7 +2383,7 @@ namespace SharpRTSPClient
 
                     if (audioTrack.Codec == "MPEG4-GENERIC")
                     {
-                        // of AAC, of its AU headers of either mode: of another mode, none
+                        // AAC with AU headers in either of these modes; any other mode gets no depacketizer
                         // Example fmtp is "96 profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1490"
                         string mode = fmtp?["mode"]?.ToLowerInvariant();
                         if (mode == "aac-hbr" || mode == "aac-lbr")
@@ -2413,16 +2414,16 @@ namespace SharpRTSPClient
                     }
                     else if (audioTrack.Codec.StartsWith("AAL2-G726-", StringComparison.Ordinal) && audioTrack.Depacketizer != null)
                     {
-                        // The ADPCM of G.726, its codewords packed from each octet's most significant bit (ITU-T
-                        // I.366.2): packed again as G726-* packs them, and reported as G726-*, so that a caller
-                        // reads the one layout whichever the server sends.
+                        // G.726 ADPCM with its codewords packed from each octet's most significant bit (ITU-T
+                        // I.366.2): repacked the way G726-* packs them and reported as G726-*, so that a caller
+                        // reads the same layout whichever one the server sends.
                         audioTrack.Codec = audioTrack.Codec.Substring("AAL2-".Length);
                     }
                     else if (audioTrack.Codec == "MPEG4-GENERIC" && audioTrack.Depacketizer != null)
                     {
                         audioTrack.Codec = "AAC";
-                        // The config gives the index, and the frequency itself only of an index of 15: of the
-                        // others it is derived here rather than handing callers a meaningless value.
+                        // The config gives the index, and the frequency itself only when the index is 15: for
+                        // other indices it is derived here rather than handing callers a meaningless value.
                         var config = ReadAudioSpecificConfig(fmtp?["config"]);
                         int samplingFrequency = config.SamplingFrequency > 0
                             ? config.SamplingFrequency
@@ -2481,7 +2482,7 @@ namespace SharpRTSPClient
                                 setupMessage.AddRequireOnvifRequest();
                                 setupMessage.AddRateControlOnvifRequest(false);
                             }
-                            // Add SETUP message to list of mesages to send
+                            // Add SETUP message to list of messages to send
                             lock (_setupMessagesLock)
                             {
                                 _setupMessages.Enqueue(setupMessage);
@@ -2531,8 +2532,8 @@ namespace SharpRTSPClient
                     // Nothing here reads what is inside a document, so the packets are put back
                     // together and handed over as they are. What says where one ends is the marker
                     // bit, since this kind of payload has no framing of its own.
-                    // Of a codec of Depacketizers, its depacketizer; of another, the packets put back together and
-                    // handed over as they are - metadata of ONVIF's, framed of the marker, as SharpRTP frames them.
+                    // A codec in Depacketizers uses its depacketizer; any other has its packets put back together and
+                    // handed over as they are - as ONVIF metadata, framed by the marker bit, as SharpRTP frames them.
                     if (track.Codec.Length > 0 && Depacketizers.ContainsKey(track.Codec))
                         UseDepacketizer(track, track.Codec.ToUpperInvariant(), track.Rtcp.ClockRate, 1, (media.Attributs.FirstOrDefault(x => x.Key == "fmtp") as AttributFmtp)?.FormatParameter);
                     else
@@ -2707,10 +2708,6 @@ namespace SharpRTSPClient
         private const int MAX_MKI_LENGTH = 128;
 
         /// <summary>
-        /// Parses the "&lt;mki&gt;:&lt;length&gt;" part of an SDP crypto attribute.
-        /// The value comes straight from the server, so every field is validated before it is used.
-        /// </summary>
-        /// <summary>
         /// Checks that a stream describing itself as encrypted came with a key we can use, and stops
         /// the client if it did not.
         /// </summary>
@@ -2785,6 +2782,10 @@ namespace SharpRTSPClient
             return false;
         }
 
+        /// <summary>
+        /// Parses the "&lt;mki&gt;:&lt;length&gt;" part of an SDP crypto attribute.
+        /// The value comes straight from the server, so every field is validated before it is used.
+        /// </summary>
         internal byte[] ParseMKI(string sdpMki)
         {
             string[] mkiParts = sdpMki.Split(':');
@@ -2974,7 +2975,7 @@ namespace SharpRTSPClient
         /// <see cref="Timeout.InfiniteTimeSpan"/> (the default) leaves it to the operating system.
         /// </summary>
         /// <remarks>
-        /// Applies to rtsp:// and rtsps://, the connection made again by auto reconnect as well. RTSP
+        /// Applies to rtsp:// and rtsps://, including the connection auto reconnect makes. RTSP
         /// tunnelled over http(s) connects inside SharpRTSP and is not covered. On expiry
         /// <see cref="Stopped"/> reports <see cref="StoppedReason.ConnectTimeout"/>.
         /// </remarks>
@@ -2986,7 +2987,7 @@ namespace SharpRTSPClient
         /// </summary>
         /// <remarks>
         /// Also used as the socket's send timeout, so a write to a server that stopped reading
-        /// cannot block for ever either - of an rtsp:// or rtsps:// connection; not of RTSP tunnelled
+        /// cannot block for ever either - for an rtsp:// or rtsps:// connection, but not for RTSP tunnelled
         /// over http(s), whose connections SharpRTSP makes. On expiry <see cref="Stopped"/> reports
         /// <see cref="StoppedReason.ResponseTimeout"/>.
         /// </remarks>
@@ -3005,11 +3006,11 @@ namespace SharpRTSPClient
 
         private static readonly TimeSpan WatchdogPeriod = TimeSpan.FromMilliseconds(250);
 
-        // the clients watched and each one's session, of one timer of all: of a timer of each, the 1000 of a server
-        //  of 1000 streams fired together and fought over the timer queue's lock
+        // the watched clients and each one's session, all served by one timer: with a timer per client, the 1000
+        //  clients of a server with 1000 streams fired together and fought over the timer queue's lock
         private static readonly ConcurrentDictionary<RTSPClient, int> s_watched = new ConcurrentDictionary<RTSPClient, int>();
-        // the clients watched, of an array the timer walks: made again as one is added or removed, not of an enumerator of the
-        //  dictionary made of each tick, four a second of no client's doing
+        // the watched clients, as an array the timer walks: rebuilt when one is added or removed, rather than allocating an
+        //  enumerator over the dictionary on every tick, four a second whatever the clients are doing
         private static readonly object s_watchedSync = new object();
         private static RTSPClient[] s_watchedClients = Array.Empty<RTSPClient>();
 
@@ -3040,8 +3041,8 @@ namespace SharpRTSPClient
             keys.CopyTo(clients, 0);
             return clients;
         }
-        // of a client's check queued and not run yet, none queued again: of a pool behind, of each 250 ms a check more of each
-        //  client, 4000 a second of 1000, and the pool's queue grew without end
+        // while a client's check is queued and has not run yet, no other is queued: when the pool fell behind, every 250 ms
+        //  added another check per client, 4000 a second for 1000 clients, and the pool's queue grew without end
         private int _checkQueued;
         private static readonly WaitCallback s_check = client =>
         {
@@ -3062,8 +3063,8 @@ namespace SharpRTSPClient
             }
         }, null, WatchdogPeriod, WatchdogPeriod);
 #if NET
-        // the client's check queued of one item of its own: of a callback and its state, an item made of each, of 1000 clients
-        //  4000 a second
+        // the client's check is queued as a single work item of its own: with a callback and its state, an item was allocated
+        //  for each check, 4000 a second for 1000 clients
         private sealed class CheckItem : IThreadPoolWorkItem
         {
             private readonly RTSPClient _client;
@@ -3084,25 +3085,25 @@ namespace SharpRTSPClient
         private long _lastMediaTimestamp;
         private volatile bool _mediaExpected;
 
-        /// <summary>Whether this connection's session got as far as playing, which auto reconnect asks.</summary>
+        /// <summary>Whether this connection's session got as far as playing, which auto reconnect checks.</summary>
         private volatile bool _played;
 
         /// <summary>
-        /// Set by <see cref="Stop"/> and cleared by Connect: a reconnect of the watchdog's own is not
-        /// to undo a stop the caller asked for while the connection was being torn down or made again.
+        /// Set by <see cref="Stop"/> and cleared by Connect: a reconnect started by the watchdog must not
+        /// undo a stop the caller asked for while the connection was being torn down or remade.
         /// </summary>
         private volatile bool _stopRequested;
 
         /// <summary>
-        /// The session the watchdog watches: a number of its own each time it starts, and a new one
-        /// as it stops, so a check from a session that has ended does nothing.
+        /// The session the watchdog watches: it gets a new number each time the watchdog starts and
+        /// again when it stops, so a check from a session that has ended does nothing.
         /// </summary>
         private int _watchdogSession;
 
         /// <summary>
         /// Taken by a teardown and by the watchdog's check, which may tear down from its timer
-        /// thread while <see cref="Stop"/> or the listener does on theirs: one at a time, the
-        /// second finding the tracks' transports already released.
+        /// thread while <see cref="Stop"/> or the listener does so on theirs: one runs at a time,
+        /// and the second finds the tracks' transports already released.
         /// </summary>
         private readonly object _teardownLock = new object();
 
@@ -3112,7 +3113,7 @@ namespace SharpRTSPClient
             TimeSpan.FromSeconds((double)(now - since) / Stopwatch.Frequency);
 
         /// <summary>
-        /// The RTSP connection, made within <see cref="ConnectTimeout"/> when one is set.
+        /// Makes the RTSP connection, within <see cref="ConnectTimeout"/> when one is set.
         /// </summary>
         /// <param name="connection">
         /// The TCP connection made here, so its handshake timeout can be lifted once the listener
@@ -3146,9 +3147,9 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
-        /// A TCP connection to a host, made within a time, or in as long as it takes when none is
-        /// set: its name resolved, then each of its addresses tried in turn - IPv4 and IPv6 alike -
-        /// with what is left of the time, as <c>new TcpClient(host, port)</c> tries them. A
+        /// Makes a TCP connection to a host within a time limit, or taking as long as it needs when
+        /// none is set: the name is resolved, then each address is tried in turn - IPv4 and IPv6
+        /// alike - with the time remaining, as <c>new TcpClient(host, port)</c> tries them. A
         /// <see cref="TcpClient"/> made without an address family is IPv4 only on .NET Framework,
         /// which the netstandard2.0 and net481 builds run on, so a camera with only an IPv6
         /// address would not be reached there.
@@ -3201,8 +3202,8 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
-        /// Whether a task completed - successfully or not - within a time. One that did not is left
-        /// to finish on its own, its exception observed so it is not reported as unobserved later.
+        /// Whether a task completed - successfully or not - within a time limit. One that did not is
+        /// left to finish on its own, with its exception observed so it is not reported as unobserved later.
         /// </summary>
         private static bool WaitFor(Task task, TimeSpan timeout)
         {
@@ -3236,7 +3237,7 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
-        /// Takes back the timeouts that only the connect was meant to have.
+        /// Removes the timeouts that were meant only for connecting.
         /// </summary>
         private void AfterConnected(TcpClient connection)
         {
@@ -3272,9 +3273,9 @@ namespace SharpRTSPClient
             catch (Exception ex) when (ex is IOException || ex is SocketException || ex is ObjectDisposedException || ex is ArgumentException)
             {
                 // The connection went as the request was written - SharpRTSP refuses a closed stream
-                // with an ArgumentException - or the write ran out of time. Not for the caller to
-                // catch, Stop() least of all: left waiting, for the response timeout or the
-                // watchdog's lost connection to report.
+                // with an ArgumentException - or the write ran out of time. The caller should not have
+                // to catch this, least of all in Stop(): the request is left pending, for the response
+                // timeout or the watchdog's lost-connection check to report.
                 _logger.LogWarning(ex, "Could not send {method}", request.RequestTyped);
                 return;
             }
@@ -3320,8 +3321,8 @@ namespace SharpRTSPClient
         }
 
         /// <param name="carryOn">
-        /// A session carried on over a new connection, which is as far along as it was: playing,
-        /// or paused, still - the time without a connection not held against its media.
+        /// True for a session carried on over a new connection, which is as far along as it was -
+        /// still playing, or still paused - so the time without a connection does not count against its media.
         /// </param>
         private void StartWatchdog(bool carryOn = false)
         {
@@ -3337,9 +3338,9 @@ namespace SharpRTSPClient
                     _mediaExpected = false;
                 }
 
-                // played on this connection, for auto reconnect to make another: a carried on
-                // session once the server says it still has it, so one dropping every connection
-                // before answering is not reconnected to for ever
+                // whether this connection played, which auto reconnect needs before making another:
+                // a carried-on session counts once the server says it still has it, so a server that
+                // drops every connection before answering is not reconnected to for ever
                 _played = false;
                 int session = ++_watchdogSession;
                 Watch(this, session);
@@ -3347,7 +3348,7 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
-        /// Stops the watchdog, and retires its session: a check of it already running finds the
+        /// Stops the watchdog, and retires its session: a check already running for it finds the
         /// session gone and does nothing. First thing in a teardown, so closing the connection on
         /// purpose is not mistaken for losing it.
         /// </summary>
@@ -3370,8 +3371,8 @@ namespace SharpRTSPClient
                 // Torn down under the lock a teardown takes, and only while the session it watches is
                 // the current one: one torn down meanwhile - by Stop(), or by the listener on an error,
                 // on threads of their own - is not torn down again, and a check still running from
-                // before is not either. Checked without it: of nothing timed out, as of nearly every
-                // check, the lock is not taken at all.
+                // before is not either. The timeouts are checked without it: when nothing has timed
+                // out, as on nearly every check, the lock is not taken at all.
                 if (Volatile.Read(ref _watchdogSession) != session)
                     return;
                 StoppedReason? reason = CheckTimeouts();
@@ -3422,7 +3423,7 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
-        /// The lost connection let go of, and nothing else: the tracks, their transports and the
+        /// Releases the lost connection and nothing else: the tracks, their transports and the
         /// keepalive timer stay for the session to carry on with.
         /// </summary>
         private void CloseConnection()
@@ -3447,10 +3448,11 @@ namespace SharpRTSPClient
         /// <summary>
         /// Auto reconnect, the first way: a new connection, on which the server is asked whether it
         /// still has the session - RTSP sessions are not bound to a connection, and the media came
-        /// over UDP. Answered, the session carries on as it was; refused, it is set up anew.
+        /// over UDP. If the server confirms it, the session carries on as it was; if it refuses, the
+        /// session is set up again.
         /// </summary>
         /// <remarks>
-        /// Many servers drop the session with the connection, which the answer says.
+        /// Many servers drop the session along with the connection; the answer tells which.
         /// </remarks>
         private void Resume()
         {
@@ -3499,7 +3501,7 @@ namespace SharpRTSPClient
             return request != null && Interlocked.CompareExchange(ref _resumeProbe, null, request) == request;
         }
 
-        /// <summary>The request asking after the session, sent again with credentials: the one to await.</summary>
+        /// <summary>The request asking after the session was sent again with credentials: await the new one instead.</summary>
         private void ResendResumeProbe(RtspRequest original, RtspRequest again)
         {
             Interlocked.CompareExchange(ref _resumeProbe, again, original);
@@ -3521,10 +3523,10 @@ namespace SharpRTSPClient
         }
 
         /// <summary>
-        /// Auto reconnect, the second way: the session set up again on a new connection, made as the
-        /// first was - for media that came over the connection, which went with it, or a session the
-        /// server no longer has. Once for each connection lost; if that fails, <see cref="Stopped"/>
-        /// says why, as for any connect.
+        /// Auto reconnect, the second way: the session is set up again on a new connection, made the
+        /// same way as the first - used when the media came over the connection and was lost with it,
+        /// or when the server no longer has the session. It tries once per lost connection; if that
+        /// fails, <see cref="Stopped"/> says why, as for any connect.
         /// </summary>
         /// <remarks>
         /// Not SharpRTSP's own reconnect, which remade only the socket - IPv4 only on .NET Framework,
@@ -3705,7 +3707,7 @@ namespace SharpRTSPClient
             Set(data, timestamp, rtpTimestamp, hasSenderSync);
         }
 
-        // the receiving thread's own, filled for each frame
+        // owned by the receiving thread and refilled for each frame
         internal SimpleDataEventArgs()
         {
         }
@@ -3765,7 +3767,7 @@ namespace SharpRTSPClient
         public int Version { get; private set; }
         public int PayloadStart { get; private set; }
 
-        // the receiving thread's own, filled for each packet
+        // owned by the receiving thread and refilled for each packet
         internal RawRtpDataEventArgs()
         {
         }
@@ -3820,7 +3822,7 @@ namespace SharpRTSPClient
             Data = data;
         }
 
-        // the receiving thread's own, filled for each packet
+        // owned by the receiving thread and refilled for each packet
         internal RawRtcpDataEventArgs()
         {
         }

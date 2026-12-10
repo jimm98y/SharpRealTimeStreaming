@@ -246,7 +246,7 @@ namespace SharpRTSPClient.Tests
         [TestMethod]
         public void ARefusedConnectFailsRatherThanTimesOut()
         {
-            // a port nothing listens on, of a server that was there and is gone
+            // a port nothing listens on: a server was there and is gone
             int port;
             using (var server = new FakeRtspServer(Sdp))
             {
@@ -373,8 +373,8 @@ namespace SharpRTSPClient.Tests
         [TestMethod]
         public void AutoReconnectReachesAnIPv6Server()
         {
-            // the reconnect is made as the first connection is, IPv6 alike - SharpRTSP's own was
-            // IPv4 only on .NET Framework
+            // the reconnect is made the same way as the first connection, IPv6 included - SharpRTSP's
+            // own was IPv4 only on .NET Framework
             using var server = new FakeRtspServer(Sdp, System.Net.IPAddress.IPv6Loopback);
             var stops = new BlockingCollection<StoppedReason>();
             using var client = NewClient(stops);
@@ -439,7 +439,7 @@ namespace SharpRTSPClient.Tests
         public void AUdpSessionCarriesOnOverANewConnection()
         {
             // the media did not come over the connection, and the server still has the session:
-            // asked after on a new connection, it carries on - no handshake, no tracks again
+            // when asked about it on a new connection, the session carries on - no new handshake, no new tracks
             using var server = new FakeRtspServer(Sdp);
             var stops = new BlockingCollection<StoppedReason>();
             using var client = NewClient(stops);
@@ -479,8 +479,8 @@ namespace SharpRTSPClient.Tests
         [TestMethod]
         public void ACarriedOnSessionLostBeforeTheServerAnswersIsReported()
         {
-            // not reconnected to again until the server has said it still has the session: one
-            // that drops every connection would otherwise be reconnected to for ever
+            // the client does not reconnect again until the server has said it still has the session;
+            // otherwise a server that drops every connection would be reconnected to forever
             using var server = new FakeRtspServer(Sdp) { IgnoreMethod = "GET_PARAMETER" };
             var stops = new BlockingCollection<StoppedReason>();
             using var client = NewClient(stops);

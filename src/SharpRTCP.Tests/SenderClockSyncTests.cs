@@ -30,7 +30,7 @@ namespace SharpRTCP.Tests
     /// <remarks>
     /// Each stream runs its own clock, at its own rate, from a starting point the sender picked at
     /// random - so their RTP timestamps say nothing about one another. A sender report pairs one
-    /// wall clock time with the RTP timestamp of that instant, and that pairing is the whole of it.
+    /// wall clock time with the RTP timestamp of that instant, and that pairing is all there is to go on.
     /// </remarks>
     [TestClass]
     public sealed class SenderClockSyncTests
@@ -151,8 +151,8 @@ namespace SharpRTCP.Tests
         [TestMethod]
         public void AReportOfNoPacketsSentIsNotUsed()
         {
-            // Wowza's first report: an RTP timestamp of 0, its wall clock, of nothing sent yet - then its real ones, of its
-            // own clock, weeks from the first
+            // Wowza's first report has an RTP timestamp of 0 and its wall clock, sent before any packets; the real reports
+            // that follow use its own clock, weeks away from the first
             var channel = Channel(VideoClockRate);
 
             Assert.IsFalse(channel.RecordSenderReport(Anchor, 0, 0));

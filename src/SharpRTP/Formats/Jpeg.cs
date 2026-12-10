@@ -24,10 +24,10 @@ using System;
 namespace SharpRTP
 {
     /// <summary>
-    /// The images of a stream of Motion JPEG sent (RFC 2435): of a baseline JPEG of three components, 4:2:2 (type 0) or
-    /// 4:2:0 (type 1), of the standard Huffman tables and a width and height of multiples of 8 up to 2040: its scan data in
-    /// packets of a JPEG header, of its restart interval of a DRI (types 64 and 65), the first of its quantization tables
-    /// (Q of 255). The last packet is marked. An image not of these is not sent.
+    /// Sends the images of a Motion JPEG stream (RFC 2435): for a baseline JPEG with three components, 4:2:2 (type 0) or
+    /// 4:2:0 (type 1), the standard Huffman tables and a width and height that are multiples of 8 up to 2040, its scan
+    /// data goes in packets with a JPEG header, carrying its restart interval if it has a DRI (types 64 and 65), the first
+    /// packet carrying its quantization tables (Q of 255). The last packet is marked. Other images are not sent.
     /// </summary>
     internal sealed class JpegPacketizer : IRTPPacketizer
     {
@@ -39,7 +39,7 @@ namespace SharpRTP
             if (!Jpeg.TryParse(image, out var jpeg))
                 return false;
 
-            // the quantization table header and the tables: of each table its 64 bytes, or 128 of 16 bits
+            // the quantization table header and the tables: 64 bytes per table, or 128 for 16-bit tables
             int tablesLength = jpeg.Luma.Length + jpeg.Chroma.Length;
             int precision = (jpeg.Luma.Length == 128 ? 1 : 0) | (jpeg.Chroma.Length == 128 ? 2 : 0);
             int first = 8 + (jpeg.RestartInterval > 0 ? 4 : 0) + 4 + tablesLength;
@@ -62,7 +62,7 @@ namespace SharpRTP
                 int length = 8;
                 if (jpeg.RestartInterval > 0)
                 {
-                    // the restart interval, F and L set, of a restart count of 0x3FFF: of fragments not of restart intervals
+                    // the restart interval, with F and L set and a restart count of 0x3FFF: the fragments do not follow restart intervals
                     packet[length++] = (byte)(jpeg.RestartInterval >> 8);
                     packet[length++] = (byte)jpeg.RestartInterval;
                     packet[length++] = 0xFF;
@@ -89,33 +89,34 @@ namespace SharpRTP
             return sent;
         }
 
-        /// <summary>True: every image is whole of itself.</summary>
+        /// <summary>True: every image is complete in itself.</summary>
         public bool IsKeyFrame(ReadOnlySpan<byte> image) => true;
     }
 
     /// <summary>
-    /// The images of the packets of a stream of Motion JPEG (RFC 2435), each a baseline JPEG made whole: of the JPEG header
-    /// of its first packet - its type, of 0, 1, 64 or 65, its size, its quantization tables of Q or in it, its restart
-    /// interval - the JPEG's own headers, of JFIF and the standard Huffman tables, then the scan data of the packets of the
-    /// timestamp, up to the marker. Tables of a Q of 128 or more of a length of 0 are those of the last image of the Q; of
-    /// a width or height of 0, of an image larger than 2040, the size is the last of ONVIF's header extension. One of a
-    /// packet lost - a gap of sequence numbers or of fragment offsets, a marker missed - is dropped whole.
+    /// Reassembles the images from the packets of a Motion JPEG stream (RFC 2435), each as a complete baseline JPEG: from
+    /// the JPEG header of its first packet - its type (0, 1, 64 or 65), its size, its quantization tables (derived from Q
+    /// or carried in the packet) and its restart interval - it writes the JPEG's own headers, with JFIF and the standard
+    /// Huffman tables, then the scan data from the packets of that timestamp, up to the marker. For a Q of 128 or more
+    /// with a table length of 0, the tables last received for that Q are used; for a width or height of 0, meaning an
+    /// image larger than 2040, the size last given by ONVIF's header extension is used. An image with a lost packet - a
+    /// gap in sequence numbers or fragment offsets, a missed marker - is dropped whole.
     /// </summary>
     internal sealed class JpegDepacketizer : IFrameDepacketizer, IRTPHeaderExtensionReader
     {
         private readonly AccessUnitBuffer _unit = new AccessUnitBuffer();
         private readonly byte[] _tables = new byte[256];
-        // the tables of the last Q of 128 or more of tables in its packet: that Q, of none -1, their length and precision
+        // the tables last carried in a packet with a Q of 128 or more: that Q (-1 if none), their length and precision
         private int _tablesQ = -1, _tablesLength, _tablesPrecision;
-        // the size of ONVIF's header extension, of none 0
+        // the size from ONVIF's header extension, or 0 if none
         private int _extensionWidth, _extensionHeight;
-        // the Q of the tables made of a Q below 128 in _tables, of none -1
+        // the Q below 128 that the tables in _tables were computed from, or -1 if none
         private int _madeQ = -1;
-        // the headers of the last image, and what they were made of: of the next of the same, copied as they are
+        // the headers of the last image, and what they were built from: if the next image has the same, they are copied as they are
         private byte[] _headers = Array.Empty<byte>();
         private readonly byte[] _headersTables = new byte[256];
         private int _headersLength, _headersType = -1, _headersWidth, _headersHeight, _headersTablesLength, _headersPrecision, _headersRestart;
-        // of the image being put together: its scan data's next offset, where its scan data starts in the buffer
+        // for the image being assembled: the expected offset of its next scan data, and where its scan data starts in the buffer
         private int _next, _scan;
         private bool _begun;
 
@@ -131,7 +132,7 @@ namespace SharpRTP
             if (begun)
             {
                 _begun = false;
-                // of an image's first packet, of its offset of 0: a gap before it was of the image before
+                // an image's first packet, with an offset of 0: a gap before it belonged to the previous image
                 if (payload.Length >= 8 && payload[1] == 0 && payload[2] == 0 && payload[3] == 0)
                     _unit.Broken = false;
             }
@@ -155,13 +156,13 @@ namespace SharpRTP
             }
             if (width == 0 || height == 0)
             {
-                // of an image larger than 2040: of ONVIF's header extension
+                // an image larger than 2040: the size comes from ONVIF's header extension
                 width = _extensionWidth;
                 height = _extensionHeight;
             }
             if ((type & 63) > 1 || type >= 128 || width == 0 || height == 0)
             {
-                // of a type of none of 4:2:2 and 4:2:0
+                // a type other than 4:2:2 or 4:2:0
                 _unit.Broken = true;
                 return _unit.End(state, marker);
             }
@@ -182,13 +183,13 @@ namespace SharpRTP
                     at += 4;
                     if (tablesLength == 0 && q == _tablesQ)
                     {
-                        // the tables of the Q, given before (RFC 2435 3.1.8)
+                        // the tables for this Q, given earlier (RFC 2435 3.1.8)
                         tablesLength = _tablesLength;
                         precision = _tablesPrecision;
                     }
                     else if (tablesLength == 0 || tablesLength > _tables.Length || payload.Length < at + tablesLength)
                     {
-                        // tables of a Q never given, or too many: not taken
+                        // tables for a Q never given, or too large or cut short: refused
                         _unit.Broken = true;
                         return _unit.End(state, marker);
                     }
@@ -212,7 +213,7 @@ namespace SharpRTP
                 if (_headersType == (type & 1) && _headersWidth == width && _headersHeight == height && _headersPrecision == precision &&
                     _headersRestart == restartInterval && tables.SequenceEqual(_headersTables.AsSpan(0, _headersTablesLength)))
                 {
-                    // of the image before's: its headers again
+                    // the same as the previous image: reuse its headers
                     _unit.Append(_headers.AsSpan(0, _headersLength));
                 }
                 else
@@ -231,7 +232,7 @@ namespace SharpRTP
             }
             if (!_begun || offset != _next)
             {
-                // of the first packet lost, or of one between
+                // the first packet was lost, or one in between
                 _unit.Broken = true;
                 return _unit.End(state, marker);
             }
@@ -240,7 +241,7 @@ namespace SharpRTP
             _next += data.Length;
             if (marker && !_unit.Broken)
             {
-                // the EOI, of a scan of none of its own
+                // add the EOI if the scan does not end with one
                 if (_unit.Length < _scan + 2 || _unit.Buffer[_unit.Length - 2] != 0xFF || _unit.Buffer[_unit.Length - 1] != 0xD9)
                 {
                     var eoi = _unit.Reserve(2);
@@ -252,14 +253,14 @@ namespace SharpRTP
         }
 
         /// <summary>
-        /// Of ONVIF's JPEG extension (profile 0xFFD8 or 0xFFFF) - alone, or after the 12 bytes of its replay extension
-        /// (0xABAC) - the width and height of its SOF: of the images after it of none in their JPEG header.
+        /// Reads the width and height from the SOF in ONVIF's JPEG extension (profile 0xFFD8 or 0xFFFF) - on its own, or
+        /// after the 12 bytes of its replay extension (0xABAC) - for the following images whose JPEG header has no size.
         /// </summary>
         public void ReadHeaderExtension(ushort profile, ReadOnlySpan<byte> data)
         {
             if (profile == 0xABAC)
             {
-                // the replay extension's NTP time and flags, then an extension of its own header
+                // the replay extension's NTP time and flags, then a nested extension with its own header
                 if (data.Length < 16)
                     return;
                 profile = (ushort)((data[12] << 8) | data[13]);
@@ -268,7 +269,7 @@ namespace SharpRTP
             }
             if (profile != 0xFFD8 && profile != 0xFFFF)
                 return;
-            // JPEG marker segments, of 0xFF fill between them
+            // JPEG marker segments, with 0xFF fill bytes between them
             for (int at = 0; at + 4 <= data.Length;)
             {
                 if (data[at] != 0xFF)
@@ -294,24 +295,24 @@ namespace SharpRTP
 
     internal static class Jpeg
     {
-        /// <summary>What a JPEG gives RTP: its type, size, restart interval, quantization tables and scan data.</summary>
+        /// <summary>What RTP needs from a JPEG: its type, size, restart interval, quantization tables and scan data.</summary>
         internal ref struct Image
         {
             public int Type, Width, Height, RestartInterval, ScanStart, ScanLength;
-            /// <summary>The quantization tables, the luma's and the chroma's: of 64 bytes, or of 128 of 16 bits.</summary>
+            /// <summary>The luma and chroma quantization tables: 64 bytes each, or 128 for 16-bit tables.</summary>
             public ReadOnlySpan<byte> Luma, Chroma;
         }
 
         /// <summary>
-        /// A baseline JPEG, of three components of 4:2:2 or 4:2:0, the luma's quantization table and the chroma's, a width
-        /// and height of multiples of 8 up to 2040: its scan data up to the EOI. False of another.
+        /// Parses a baseline JPEG with three components in 4:2:2 or 4:2:0, a luma and a chroma quantization table, and a
+        /// width and height that are multiples of 8 up to 2040; its scan data runs up to the EOI. False for any other image.
         /// </summary>
         internal static bool TryParse(ReadOnlySpan<byte> image, out Image jpeg)
         {
             jpeg = default;
             if (image.Length < 4 || image[0] != 0xFF || image[1] != 0xD8)
                 return false;
-            // the quantization tables of their ids, each of its bytes after its Pq/Tq
+            // the quantization tables by id: where each one's bytes start after its Pq/Tq, and their length
             Span<int> tableStart = stackalloc int[4], tableLength = stackalloc int[4];
             Span<int> componentTable = stackalloc int[3];
             bool frame = false;
@@ -331,7 +332,7 @@ namespace SharpRTP
                     return false;
                 switch (marker)
                 {
-                    case 0xDB: // DQT: tables, each of its precision and id
+                    case 0xDB: // DQT: tables, each with its precision and id
                         for (int i = segment; i < end;)
                         {
                             int pq = image[i] >> 4, tq = image[i] & 0x0F, size = pq == 0 ? 64 : 128;
@@ -342,7 +343,7 @@ namespace SharpRTP
                             i += 1 + size;
                         }
                         break;
-                    case 0xC0: // SOF0, baseline: of three components, the first the luma's of 2x1 or 2x2, the others 1x1
+                    case 0xC0: // SOF0, baseline: three components, the first luma sampled 2x1 or 2x2, the others 1x1
                     case 0xC1:
                         if (length < 17 || image[segment] != 8 || image[segment + 5] != 3)
                             return false;
@@ -363,10 +364,10 @@ namespace SharpRTP
                         componentTable[1] = image[segment + 11] & 3;
                         componentTable[2] = image[segment + 14] & 3;
                         if (componentTable[1] != componentTable[2])
-                            return false; // the chroma of one table, as RTP has it
+                            return false; // both chroma components must share one table, as RTP requires
                         frame = true;
                         break;
-                    case 0xC2: // progressive, lossless, arithmetic: not of RTP
+                    case 0xC2: // progressive, lossless, arithmetic: not supported by RTP
                     case 0xC3:
                     case 0xC5:
                     case 0xC6:
@@ -400,7 +401,7 @@ namespace SharpRTP
             return false;
         }
 
-        // the quantization tables of the JPEG standard (K.1), in zigzag order: the luma's, then the chroma's
+        // the JPEG standard's quantization tables (K.1), in zigzag order: luma, then chroma
         private static readonly byte[] DefaultQuantizers =
         {
             16, 11, 12, 14, 12, 10, 16, 14, 13, 14, 18, 17, 16, 19, 24, 40,
@@ -413,7 +414,7 @@ namespace SharpRTP
             99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
         };
 
-        /// <summary>The tables of a Q of 1 to 99 (RFC 2435 4.2, appendix A): the luma's, then the chroma's, 64 bytes each.</summary>
+        /// <summary>Computes the tables for a Q of 1 to 99 (RFC 2435 4.2, appendix A): luma, then chroma, 64 bytes each.</summary>
         internal static void MakeTables(int q, Span<byte> tables)
         {
             int factor = Math.Min(Math.Max(q, 1), 99);
@@ -422,7 +423,7 @@ namespace SharpRTP
                 tables[i] = (byte)Math.Min(Math.Max((DefaultQuantizers[i] * scale + 50) / 100, 1), 255);
         }
 
-        // the standard Huffman tables (K.3): the counts of codes of each length, then the symbols
+        // the standard Huffman tables (K.3): the number of codes of each length, then the symbols
         private static readonly byte[] LumaDc = { 0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
         private static readonly byte[] ChromaDc = { 0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
 
@@ -459,21 +460,21 @@ namespace SharpRTP
         };
 
         /// <summary>
-        /// The headers of a JPEG of RFC 2435 (appendix A): SOI, APP0 of JFIF 1.1 - of YCbCr, of no density and no thumbnail -
-        /// DQT of the tables - the luma's of id 0, the chroma's of id 1 - SOF0 of 4:2:2 or 4:2:0, DHT of the standard tables,
-        /// DRI of a restart interval, SOS.
+        /// Writes the headers of an RFC 2435 JPEG (appendix A): SOI, APP0 with JFIF 1.1 - YCbCr, no density and no
+        /// thumbnail - DQT with the tables - luma as id 0, chroma as id 1 - SOF0 for 4:2:2 or 4:2:0, DHT with the standard
+        /// tables, DRI if there is a restart interval, SOS.
         /// </summary>
         internal static void WriteHeaders(AccessUnitBuffer unit, int type, int width, int height, ReadOnlySpan<byte> tables, int precision, int restartInterval)
         {
             unit.Append(stackalloc byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0, 16, (byte)'J', (byte)'F', (byte)'I', (byte)'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0 });
-            // the tables: of 16 bits where the precision's bit is set, of 8 others
+            // the tables: 16-bit where the table's precision bit is set, otherwise 8-bit
             for (int id = 0, at = 0; id < 2 && at < tables.Length; id++)
             {
                 int size = (precision & (1 << id)) != 0 ? 128 : 64;
                 if (at + size > tables.Length)
                     size = tables.Length - at;
                 Quantization(unit, id, tables.Slice(at, size));
-                // of one table alone, the chroma of it too
+                // with only one table, chroma uses it too
                 if (id == 0 && at + size >= tables.Length)
                     Quantization(unit, 1, tables.Slice(at, size));
                 at += size;

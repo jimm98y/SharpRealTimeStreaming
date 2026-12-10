@@ -31,10 +31,10 @@ namespace SharpRTP
     /// </summary>
     public sealed class RTPPayloadFormat
     {
-        /// <param name="name">The encoding name, as the rtpmap has it: "H264", "opus", of any case.</param>
+        /// <param name="name">The encoding name, as the rtpmap has it: "H264", "opus", in any case.</param>
         /// <param name="clockRate">The clock rate of the RTP timestamps.</param>
-        /// <param name="channels">The channels of audio; of video, 1.</param>
-        /// <param name="fmtp">The fmtp's parameters, "name=value" each, of ';' between them; of none, null.</param>
+        /// <param name="channels">The number of audio channels; 1 for video.</param>
+        /// <param name="fmtp">The fmtp's parameters, each "name=value", separated by ';'; null if there are none.</param>
         public RTPPayloadFormat(string name, int clockRate, int channels = 1, string fmtp = null)
         {
             Name = name ?? throw new ArgumentNullException(nameof(name));
@@ -53,13 +53,13 @@ namespace SharpRTP
 
         public int Channels { get; }
 
-        /// <summary>The fmtp's parameters as they were given; of none, empty.</summary>
+        /// <summary>The fmtp's parameters as they were given; empty if there are none.</summary>
         public string Fmtp { get; }
 
-        /// <summary>The fmtp's parameters, of their names of any case; one of no value, of an empty one.</summary>
+        /// <summary>The fmtp's parameters, with case-insensitive names; a parameter without a value has an empty one.</summary>
         public IReadOnlyDictionary<string, string> Parameters { get; }
 
-        /// <summary>A parameter's value, of an integer; of none, or of one not a number, <paramref name="defaultValue"/>.</summary>
+        /// <summary>A parameter's value as an integer; <paramref name="defaultValue"/> if it is missing or not a number.</summary>
         public int GetInt(string parameter, int defaultValue) =>
             Parameters.TryGetValue(parameter, out var value) && int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int number) ? number : defaultValue;
 

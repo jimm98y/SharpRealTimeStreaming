@@ -33,8 +33,8 @@ using System.Threading;
 namespace SharpRTSPClient.Tests
 {
     /// <summary>
-    /// VP8 taken apart by the server's track and put back together by the client: of frames made
-    /// up here, and of real ones - vp8.ivf, 30 frames of 320x240 of Media Foundation's encoder.
+    /// VP8 taken apart by the server's track and put back together by the client: with frames made
+    /// up here, and with real ones - vp8.ivf, 30 frames of 320x240 from Media Foundation's encoder.
     /// </summary>
     [TestClass]
     public sealed class VP8DepacketizerTests
@@ -57,7 +57,7 @@ namespace SharpRTSPClient.Tests
             return frame;
         }
 
-        /// <summary>The frames of an IVF file, as they are: its 32 byte header, then each of its size and time.</summary>
+        /// <summary>The frames of an IVF file, unchanged: the file has a 32 byte header, then each frame with its size and time.</summary>
         internal static List<byte[]> ReadIvf(string name)
         {
             byte[] file = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, name));
@@ -99,7 +99,7 @@ namespace SharpRTSPClient.Tests
             return result;
         }
 
-        /// <summary>The frames SharpRTP's depacketizer makes whole of each packet, the packet's RTP header read as the client reads it.</summary>
+        /// <summary>The frames SharpRTP's depacketizer completes with each packet, whose RTP header is read as the client reads it.</summary>
         private static List<List<byte[]>> FramesOf(IRTPDepacketizer depacketizer, IEnumerable<byte[]> packets)
         {
             var sink = new Frames();
@@ -230,7 +230,7 @@ namespace SharpRTSPClient.Tests
             var first = Packetize(track, 3000, KeyFrame(1000));
             var second = Packetize(track, 6000, InterFrame(1000));
 
-            // the first packet of the second frame, of S, is lost
+            // the first packet of the second frame, the one with S set, is lost
             second.RemoveAt(0);
 
             var frames = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP8", 90000)), first.Concat(second));
@@ -250,11 +250,11 @@ namespace SharpRTSPClient.Tests
 
             // no X: one byte
             CollectionAssert.AreEqual(key, Assert.ContainsSingle(Of(new byte[] { 0x10 })));
-            // X, a picture ID of 7 bits, TL0PICIDX, TID and KEYIDX
+            // X, a 7-bit picture ID, TL0PICIDX, TID and KEYIDX
             CollectionAssert.AreEqual(key, Assert.ContainsSingle(Of(new byte[] { 0x90, 0xF0, 0x05, 0x01, 0x40 })));
-            // X and a picture ID of 15 bits
+            // X and a 15-bit picture ID
             CollectionAssert.AreEqual(key, Assert.ContainsSingle(Of(new byte[] { 0x90, 0x80, 0x81, 0x23 })));
-            // S of a partition other than 0: not a frame's start
+            // S set for a partition other than 0: not the start of a frame
             Assert.IsEmpty(Of(new byte[] { 0x91, 0x80, 0x81, 0x23 }));
         }
 
@@ -310,7 +310,7 @@ namespace SharpRTSPClient.Tests
             client.Connect($"rtsp://127.0.0.1:{port}/stream1", RTPTransport.TCP, "admin", "password");
             client.Play();
 
-            // the file over and over, its time going on: the client starts on its key frame, the first
+            // the file over and over, with timestamps that keep increasing: the client starts at its key frame, the first frame
             uint timestamp = 0;
             for (int i = 0; i < 20 * frames.Count && !arrived.IsSet; i++)
             {

@@ -85,7 +85,8 @@ namespace SharpRTSPServer.Tests
             var track = NewTrack();
             byte[] frame = new byte[AACTrack.MAX_FRAME_LENGTH];
 
-            // larger than a packet: in fragments, each of the AU header of the whole frame, the last marked
+            // larger than a packet, so it is sent in fragments: each carries the AU header for the whole
+            // frame, and the last one is marked
             var packets = Packetize(track, frame);
 
             Assert.IsGreaterThan(1, packets.Count);
@@ -137,7 +138,7 @@ namespace SharpRTSPServer.Tests
             var (timestamp, packet) = Assert.ContainsSingle(sink.Sent);
             Assert.AreEqual(1000u, timestamp);
             Assert.HasCount(length, packet);
-            // as the client reads them, of either layout
+            // read back the way the client reads them, in either layout
             using var frame = new Rtsp.Rtp.AACPayload("1210").ProcessPacket(new Rtsp.Rtp.RtpPacket(packet));
             var units = frame.Data.ToArray();
             Assert.HasCount(2, units);

@@ -93,11 +93,11 @@ namespace SharpRTSPClient.Tests
         [TestMethod]
         public void SenderReport_AnsweredAllocatingNothing()
         {
-            // every report answered, so that the reply is written each time; of debug logging off, as a host's
+            // every report is answered, so the reply is written each time; debug logging is off, as a host would have it
             using var client = new RTSPClient { ReceiverReportInterval = TimeSpan.Zero, Logger = NullLog.Instance };
             var channel = FreshChannel();
             var packet = new Memory<byte>(SenderReportPacket(ServerSsrc));
-            // the warm-up as the loop measured, its assertion too: of a first call, what that allocates once
+            // the warm-up does what the measured loop does, assertion included, so one-time allocations of a first call are excluded
             for (int i = 0; i < 100; i++)
                 Assert.AreEqual(1, client.ParseRTCPAndGenerateResponse(packet, OurSsrc, channel).Count);
 
@@ -164,7 +164,7 @@ namespace SharpRTSPClient.Tests
         public void SenderReportTruncatedBeforeItsPacketCount_IsIgnored(int bodyBytes)
         {
             using var client = new RTSPClient();
-            // its timestamps there, but not all of what follows them - the packet count among it
+            // its timestamps are there, but not all of what follows them - including the packet count
             var channel = FreshChannel();
             Assert.IsEmpty(Parse(client, Packet(SenderReport, ServerSsrc, bodyBytes), channel));
             Assert.IsFalse(channel.HasSenderSync, "nothing of a report that is not all there is used");

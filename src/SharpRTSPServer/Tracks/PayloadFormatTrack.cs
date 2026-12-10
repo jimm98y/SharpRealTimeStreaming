@@ -27,22 +27,23 @@ using SharpRTP;
 namespace SharpRTSPServer
 {
     /// <summary>
-    /// A track of any payload format of a packetizer of <see cref="RTSPServer.Packetizers"/>, of its name: a codec of no track
-    /// of its own here, added to the server as <c>server.Packetizers["X-CODEC"] = (format, options) => new MyPacketizer()</c>
-    /// - or one of SharpRTP's, of its format as given. Its SDP is of the format alone: its rtpmap, and its fmtp where it has one.
+    /// A track for any payload format that has a packetizer in <see cref="RTSPServer.Packetizers"/> under its name: a codec
+    /// with no track class of its own here, added to the server as <c>server.Packetizers["X-CODEC"] = (format, options) => new MyPacketizer()</c>
+    /// - or one of SharpRTP's, using the format as given. Its SDP comes from the format alone: its rtpmap, and its fmtp if it has one.
     /// </summary>
     /// <remarks>
-    /// The samples of a call are the pieces of one frame, sent joined at the call's RTP timestamp. Of video, the frame is one
-    /// to start on of the packetizer's <see cref="IRTPPacketizer.IsKeyFrame"/>; of audio and metadata, every frame is.
+    /// The samples passed in one call are the pieces of one frame, joined and sent at the call's RTP timestamp. For video, the
+    /// packetizer's <see cref="IRTPPacketizer.IsKeyFrame"/> decides whether a client can start on the frame; for audio and
+    /// metadata, every frame is a starting point.
     /// </remarks>
     public class PayloadFormatTrack : TrackBase
     {
         private readonly TrackType _kind;
         private IRTPPacketizer _packetizer;
 
-        /// <param name="kind">What kind of media the track carries: of its SDP's media section, video, audio or application.</param>
-        /// <param name="format">The payload format: its encoding name - of a packetizer of <see cref="RTSPServer.Packetizers"/> - its clock rate, of audio its channels, and its fmtp.</param>
-        /// <param name="payloadType">The RTP payload type: of a dynamic one, 96 to 127.</param>
+        /// <param name="kind">What kind of media the track carries, which sets its SDP media section: video, audio or application.</param>
+        /// <param name="format">The payload format: its encoding name - which must name a packetizer in <see cref="RTSPServer.Packetizers"/> - its clock rate, its channels for audio, and its fmtp.</param>
+        /// <param name="payloadType">The RTP payload type: 96 to 127 for a dynamic one.</param>
         public PayloadFormatTrack(TrackType kind, RTPPayloadFormat format, int payloadType = 96)
         {
             Format = format ?? throw new ArgumentNullException(nameof(format));
@@ -55,13 +56,13 @@ namespace SharpRTSPServer
             ID = (int)kind;
         }
 
-        /// <summary>The payload format the track sends, of which its packetizer is made.</summary>
+        /// <summary>The payload format the track sends, from which its packetizer is created.</summary>
         public RTPPayloadFormat Format { get; }
 
         /// <summary>The format's encoding name.</summary>
         public override string Codec => Format.Name;
 
-        /// <summary>Track ID. Used to identify the track in the SDP: at first, of its kind - video 0, audio 1, metadata 2.</summary>
+        /// <summary>Track ID. Used to identify the track in the SDP: initially set from its kind - video 0, audio 1, metadata 2.</summary>
         public override int ID { get; set; }
 
         /// <summary>What kind of media this track carries.</summary>
@@ -70,10 +71,10 @@ namespace SharpRTSPServer
         /// <summary>The RTP payload type.</summary>
         public override int PayloadType { get; set; }
 
-        /// <summary>Always: the format says all the SDP says.</summary>
+        /// <summary>Always true: the format holds everything the SDP needs.</summary>
         public override bool IsReady => true;
 
-        /// <summary>The track's media section: its rtpmap, and its fmtp where the format has one.</summary>
+        /// <summary>The track's media section: its rtpmap, and its fmtp if the format has one.</summary>
         /// <param name="sdp">SDP <see cref="StringBuilder"/>.</param>
         /// <returns><see cref="StringBuilder"/>.</returns>
         public override StringBuilder BuildSDP(StringBuilder sdp)
@@ -88,11 +89,11 @@ namespace SharpRTSPServer
             return sdp;
         }
 
-        /// <summary>Creates the RTP packets of a frame, of the packetizer of its format.</summary>
+        /// <summary>Creates the RTP packets for a frame, using the packetizer for the track's format.</summary>
         /// <param name="samples">The pieces of one frame.</param>
         /// <param name="rtpTimestamp">RTP timestamp in the timescale of the track.</param>
         /// <param name="packets">Where to build them, and what holds them afterwards.</param>
-        /// <exception cref="NotSupportedException">Of a format of no packetizer of <see cref="RTSPServer.Packetizers"/>.</exception>
+        /// <exception cref="NotSupportedException">The format has no packetizer in <see cref="RTSPServer.Packetizers"/>.</exception>
         public override void CreateRtpPackets(List<ReadOnlyMemory<byte>> samples, uint rtpTimestamp, RtpPackets packets)
         {
             lock (Packetizing)

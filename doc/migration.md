@@ -12,14 +12,14 @@ Everything that changed shape, and what to write instead.
 - [Logging belongs to the client or server, not the process](#logging-belongs-to-the-client-or-server-not-the-process)
 - [Multicast is off by default](#multicast-is-off-by-default)
 - [A stream's configuration does not mean it has parameter sets](#a-streams-configuration-does-not-mean-it-has-parameter-sets)
-- [RTCP is SharpRTCP's](#rtcp-is-sharprtcps)
+- [RTCP moved to SharpRTCP](#rtcp-moved-to-sharprtcp)
 - [Payloads are put back together by SharpRTP](#payloads-are-put-back-together-by-sharprtp)
 
 ---
 
 ## Tracks are addressed by index, not by kind
 
-A stream is however many tracks it has: two qualities, two languages, a picture and the metadata
+A stream can have any number of tracks: two qualities, two languages, a picture and the metadata
 describing what is in it. The API that named a kind resolved to the **first** track of that kind, so
 a second one was silently never reported and there was no way to ask about it.
 
@@ -128,26 +128,26 @@ client.AcceptTrack = t => t.Kind != TrackKind.Application;
 client.Connect(uri, RTPTransport.TCP, user, pass, false, null, true);
 ```
 
-`AcceptTrack` is asked once per track, before anything is bound for it — a track passed over costs
-no transport, no `SETUP`, and nothing on the wire. It is only asked about tracks the client could
-actually play. The offer carries the codec, the payload type, where the track came in the
+`AcceptTrack` is called once per track, before anything is bound for it — a skipped track costs
+no transport, no `SETUP`, and nothing on the wire. It is only called for tracks the client can
+actually play. The offer carries the codec, the payload type, the track's position in the
 description, and how many tracks have been accepted so far:
 
 ```cs
 client.AcceptTrack = _ => true;                          // everything on offer
-client.AcceptTrack = t => t.Codec == "H265";             // the H265 one of two video tracks
+client.AcceptTrack = t => t.Codec == "H265";             // the H265 track out of two video tracks
 client.AcceptTrack = t => t.AcceptedSoFar < 2;           // the first two, whatever they are
 client.AcceptTrack = t => t.Kind == TrackKind.Application;  // the metadata and nothing else
 ```
 
-Unset, it behaves as `RTSPClient.FirstOfEachKind`: the first video track, the first audio track and
+When it is not set, it behaves as `RTSPClient.FirstOfEachKind`: the first video track, the first audio track and
 the first metadata track.
 
 > **One behaviour change.** The first metadata track is now set up by default, where it used to
 > require `ReceiveAllTracks`. If you do not want it: `client.AcceptTrack = t =>
 > RTSPClient.FirstOfEachKind(t) && t.Kind != TrackKind.Application;`
 
-`MaxTracks` is unchanged and still applies: it bounds what a description can make the client spend,
+`MaxTracks` is unchanged and still applies: it limits how much a description can make the client spend,
 whatever the filter says.
 
 ---
@@ -161,9 +161,9 @@ the track, so a track written outside this library has to say:
 public override TrackType Kind => TrackType.Video;
 ```
 
-The old default read a track's *place in its stream* as the *sort of media it carries*, which is
-right only for a stream that is one video track followed by one audio track. A second video track
-has ID 1 and reported itself as audio — and the kind is acted on: it decides which frames are thrown
+The old default took a track's *position in its stream* to be the *kind of media it carries*, which is
+right only for a stream made of one video track followed by one audio track. A second video track
+has ID 1 and reported itself as audio — and the kind matters: it decides which frames are thrown
 away first when a client falls behind, whether a frame is held back waiting for a keyframe, and
 which media section of an overridden SDP a track's control URL and keys belong to.
 
@@ -230,13 +230,13 @@ public interface IUserRepository
 }
 ```
 
-It is asked once per request that carries an Authorization header, on that connection's own receive
-thread, so an implementation that goes to a database holds up one client and no other. There is no
-asynchronous pair: the RTSP request path is synchronous, so the server would only have blocked on
-the result.
+The repository is queried once for each request that carries an Authorization header, on that
+connection's own receive thread, so an implementation that goes to a database holds up only that
+client. There is no asynchronous version: the RTSP request path is synchronous, so the server would
+only have blocked on the result.
 
-A server that does not authenticate used to be one given a null or empty user name. It is now one
-given no repository:
+A server that does not authenticate used to be created with a null or empty user name. It is now
+created with no repository:
 
 ```cs
 // before
@@ -247,8 +247,8 @@ using var server = new RTSPServer(8554, (IUserRepository)null);
 ```
 
 `UserInfo.Password` is the password in the clear, because that is what verifying a digest answer
-needs: the answer is built from `MD5(user:realm:password)` and there is no checking one without
-being able to compute it. Storing the hash instead - which is what a user database ought to keep -
+needs: the answer is built from `MD5(user:realm:password)`, and it cannot be checked without
+computing that. Storing the hash instead - which is what a user database ought to keep -
 needs the digest verified here rather than by the transport library, which cannot be given anything
 but a password.
 
@@ -327,8 +327,8 @@ level and the like - and where the fmtp says nothing, the defaults the payload f
 | `OpusStreamConfigurationData` | new: `SpropStereo`, `Stereo`, `UseInbandFec`, `UseDtx`, `SpropMaxCaptureRate` |
 | every one of them, `AACStreamConfigurationData` too | `Fmtp` |
 
-`Fmtp` is the fmtp's format parameters as the SDP wrote them (null where it has none), for whatever
-the parsed properties do not cover. It is on `IStreamConfigurationData` as well, so it can be read
+`Fmtp` holds the format parameters exactly as the SDP's fmtp line wrote them (null when there are
+none), for anything the parsed properties do not cover. It is on `IStreamConfigurationData` as well, so it can be read
 without knowing the codec - which also means a class of your own that implements the interface has
 to add it.
 
@@ -351,11 +351,11 @@ set up all the same.
 
 ---
 
-## RTCP is SharpRTCP's
+## RTCP moved to SharpRTCP
 
 Reading and writing RTCP moved into the SharpRTCP package, which the client and the server both
-reference. `SharpRTSPServer.RTCPUtils` is still there and still writes what it wrote, but it is
-obsolete: every member hands the work to `SharpRTCP.RTCPUtilities`, and the compiler says what to
+reference. `SharpRTSPServer.RTCPUtils` is still there and still writes the same output, but it is
+obsolete: every member delegates to `SharpRTCP.RTCPUtilities`, and the compiler warning says what to
 use instead.
 
 | Obsolete | Use instead |
@@ -397,8 +397,8 @@ when every payload format moved into SharpRTP: it picks each track's depacketize
 through `RTSPClient` needs no change.
 
 Code that fed RTP packets to one of these classes itself uses SharpRTP's depacketizer instead.
-Frames come to an `IRTPFrameSink`; the buffer is the depacketizer's again once `Frame` returns, so
-copy what you keep:
+Frames are delivered to an `IRTPFrameSink`; the buffer belongs to the depacketizer again once `Frame`
+returns, so copy anything you want to keep:
 
 ```cs
 // before

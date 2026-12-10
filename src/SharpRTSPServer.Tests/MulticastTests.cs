@@ -256,7 +256,7 @@ namespace SharpRTSPServer.Tests
 
                 CountWhatArrives(wire, SettlingTime);
 
-                // exactly one frame, of exactly one packet
+                // exactly one frame, in exactly one packet
                 videoTrack.FeedInRawSamples(9000, OneNal());
 
                 int arrived = CountWhatArrives(wire, SettlingTime);

@@ -30,14 +30,14 @@ using SharpRTP;
 namespace SharpRTSPServer.Tests
 {
     /// <summary>
-    /// Codecs added to a server, and codecs of SharpRTP replaced, of <see cref="RTSPServer.Packetizers"/>: a
-    /// <see cref="PayloadFormatTrack"/> sends of the packetizer of its format's name, and the tracks of this library of
-    /// theirs, as a PeerConnection's tracks do of its options.
+    /// Codecs added to a server, and SharpRTP's codecs replaced, through <see cref="RTSPServer.Packetizers"/>: a
+    /// <see cref="PayloadFormatTrack"/> sends with the packetizer registered under its format's name, and this library's
+    /// tracks send with theirs, just as a PeerConnection's tracks use the packetizers in its options.
     /// </summary>
     [TestClass]
     public class PayloadFormatTrackTests
     {
-        /// <summary>A frame a packet, behind a byte of 0xAB: of no format of SharpRTP's, and told of each frame.</summary>
+        /// <summary>One packet per frame, prefixed with a 0xAB byte: not a format SharpRTP knows, and counts every frame.</summary>
         private sealed class TaggingPacketizer : IRTPPacketizer
         {
             public int Frames;
@@ -70,7 +70,7 @@ namespace SharpRTSPServer.Tests
             return packets.Select(p => p.ToArray()).ToList();
         }
 
-        // the payload of a packet of no CSRC or extension
+        // the payload of a packet with no CSRC or extension
         private static byte[] Payload(byte[] packet) => packet.Skip(12).ToArray();
 
         [TestMethod]
@@ -123,7 +123,7 @@ namespace SharpRTSPServer.Tests
         [TestMethod]
         public void ACodecOfNoPacketizerIsNotSupported()
         {
-            // of no server, SharpRTP's packetizers: of none of X-SAMPLE
+            // with no server, only SharpRTP's packetizers apply, and none of them handles X-SAMPLE
             var track = new PayloadFormatTrack(TrackType.Video, new RTPPayloadFormat("X-SAMPLE", 90000));
 
             var thrown = Assert.ThrowsExactly<NotSupportedException>(() => Packetize(track, new byte[] { 1 }));

@@ -25,7 +25,7 @@ using System.Threading;
 namespace SharpRTSPServer.Tests
 {
     /// <summary>
-    /// The session timeout: what the server tells a client of it, and when it drops one that has
+    /// The session timeout: what the server tells a client about it, and when it drops one that has
     /// gone quiet.
     /// </summary>
     [TestClass]
@@ -85,7 +85,7 @@ namespace SharpRTSPServer.Tests
             _server.StartListen();
             using var client = new RtspTestClient(_port, UserName, Password);
 
-            // named as 60, or not named at all, which a client takes for 60 (RFC 2326 12.37)
+            // given as 60, or not given at all, which a client takes to mean 60 (RFC 2326 12.37)
             string advertised = AdvertisedTimeout(Setup(client));
             Assert.IsTrue(advertised == null || advertised == "60", $"timeout={advertised}");
         }
@@ -106,8 +106,8 @@ namespace SharpRTSPServer.Tests
         [TestMethod]
         public void APartOfASecondIsToldAsTheWholeSecondAboveIt()
         {
-            // told as less, a client pacing its keepalives by it would be sending them for nothing;
-            // told as 0, it would be told nothing it could use
+            // rounded down, a client pacing its keepalives by it would send some for nothing;
+            // rounded to 0, it would be given nothing it could use
             _server.SessionTimeout = TimeSpan.FromSeconds(89.5);
             _server.StartListen();
             using var client = new RtspTestClient(_port, UserName, Password);

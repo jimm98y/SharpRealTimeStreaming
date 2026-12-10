@@ -114,9 +114,6 @@ namespace SharpRTSPServer
 
         private int _seenProfile = -1;
 
-        // 15 bits, from a random start as RTP sequence numbers are, so that a receiver does not
-        // take a restarted sender for the stream it was following.
-
         /// <summary>
         /// Ctor.
         /// </summary>
@@ -151,7 +148,7 @@ namespace SharpRTSPServer
         {
             lock (Packetizing)
             {
-                // of a payload descriptor of a 15 bit picture ID, of a key frame its size
+                // every packet gets a payload descriptor with a 15 bit picture ID; a key frame's also carries its size
                 var packetizer = _packetizer ??= CreatePacketizer(new RTPPayloadFormat(Codec, VideoClock));
                 ReadOnlySpan<byte> frame = Superframe(samples, packets).Span;
                 if (FrameHeader.TryRead(frame, out FrameHeader header) && header.IsKeyFrame)
@@ -164,8 +161,8 @@ namespace SharpRTSPServer
         private IRTPPacketizer _packetizer;
 
         /// <summary>
-        /// The frames of one picture as one superframe (VP9 Annex B): the frames one after another, then the index of their
-        /// sizes - of a frame alone, the frame; of more than 8, which an index cannot count, the frames one after another.
+        /// The frames of one picture as a single superframe (VP9 Annex B): the frames one after another, then the index of
+        /// their sizes - a lone frame is returned as it is; more than 8, which an index cannot count, are just concatenated.
         /// </summary>
         private static ReadOnlyMemory<byte> Superframe(List<ReadOnlyMemory<byte>> samples, RtpPackets packets)
         {
@@ -186,7 +183,7 @@ namespace SharpRTSPServer
             for (int i = 0; i < samples.Count; at += samples[i++].Length)
                 samples[i].Span.CopyTo(span.Slice(at));
 
-            // the marker - 0b110, the bytes of each size less 1, the frames less 1 - the sizes, little endian, the marker
+            // the marker (0b110, bytes per size minus 1, frame count minus 1), the sizes little endian, then the marker again
             byte marker = (byte)(0xC0 | ((sizeBytes - 1) << 3) | (samples.Count - 1));
             span[at++] = marker;
             for (int i = 0; i < samples.Count; i++)

@@ -27,33 +27,33 @@ using System.Text;
 namespace SharpRTCP
 {
     /// <summary>
-    /// RTCP (RFC 3550 6) read and written. Of each packet type, <c>Write…</c> writes it into a buffer and returns its length,
-    /// <c>Create…</c> returns it in a new array, and <c>Get…Length</c> says how long it is; <c>TryRead…</c> reads one packet,
-    /// <c>Read…</c> those of a compound packet. Of sender and receiver reports and their report blocks, source descriptions
-    /// of a CNAME, Picture Loss Indications (RFC 4585 6.3.1) and goodbyes; and RTCP told from the RTP it is multiplexed with
-    /// (RFC 5761).
+    /// Reads and writes RTCP (RFC 3550 6). For each packet type, <c>Write…</c> writes the packet into a buffer and returns its
+    /// length, <c>Create…</c> returns it in a new array, and <c>Get…Length</c> gives its length; <c>TryRead…</c> reads one
+    /// packet, and <c>Read…</c> reads all such packets in a compound packet. Covers sender and receiver reports and their
+    /// report blocks, CNAME source descriptions, Picture Loss Indications (RFC 4585 6.3.1) and goodbyes, and tells RTCP apart
+    /// from the RTP it is multiplexed with (RFC 5761).
     /// </summary>
     public static class RTCPUtilities
     {
         /// <summary>The version of RTP and RTCP.</summary>
         public const int Version = 2;
 
-        /// <summary>Version, padding, count, type, length - and the SSRC of who sends it.</summary>
+        /// <summary>Version, padding, count, type, length - and the sender's SSRC.</summary>
         public const int HeaderLength = 8;
 
         /// <summary>One report block, as RFC 3550 section 6.4.1 lays it out.</summary>
         public const int ReportBlockLength = 24;
 
-        /// <summary>The most report blocks a report has: its count is of 5 bits.</summary>
+        /// <summary>The maximum number of report blocks in a report: the count field is 5 bits wide.</summary>
         public const int MaxReportBlocks = 31;
 
         /// <summary>The length of a Picture Loss Indication.</summary>
         public const int PictureLossIndicationLength = 12;
 
-        /// <summary>The length of a goodbye of one source, of no reason given.</summary>
+        /// <summary>The length of a goodbye for one source, with no reason given.</summary>
         public const int GoodbyeLength = 8;
 
-        // a sender report's header, then its sender information: the NTP and RTP timestamps and its counts of packets and octets
+        // a sender report's header followed by its sender information: the NTP and RTP timestamps and the packet and octet counts
         private const int SenderInformationEnd = 28;
 
         private const int SDESItemCNAME = 1;
@@ -62,8 +62,8 @@ namespace SharpRTCP
         #region Packets
 
         /// <summary>
-        /// The header of an RTCP packet: version 2, its count - of report blocks, of chunks, of sources, or a feedback's format
-        /// - its type, its length in 32 bit words less one, and the SSRC of who sends it.
+        /// Writes the header of an RTCP packet: version 2, the count (of report blocks, chunks or sources, or a feedback
+        /// packet's format), the type, the length in 32 bit words minus one, and the sender's SSRC.
         /// </summary>
         public static void WriteHeader(Span<byte> packet, int count, int packetType, int length, uint ssrc, bool hasPadding = false)
         {
@@ -74,15 +74,15 @@ namespace SharpRTCP
         }
 
         /// <summary>
-        /// Whether a datagram of RTP's range of first bytes (RFC 7983: 128 to 191) is RTCP: of a second byte that is a packet
-        /// type of RTCP, 192 to 223, which the payload types of RTP multiplexed with it leave free (RFC 5761 4).
+        /// Whether a datagram whose first byte is in RTP's range (RFC 7983: 128 to 191) is RTCP: it is if the second byte is an
+        /// RTCP packet type, 192 to 223, a range that RTP payload types multiplexed with RTCP leave free (RFC 5761 4).
         /// </summary>
         public static bool IsRTCP(ReadOnlySpan<byte> datagram)
             => datagram.Length >= HeaderLength && (datagram[0] & 0xC0) == 0x80 && datagram[1] >= 192 && datagram[1] <= 223;
 
         /// <summary>
-        /// The packets of a compound packet (RFC 3550 6.1), each saying its own length: where each is, and how long. Those
-        /// after one that is not well formed - of another version, or running past the end - are left out.
+        /// The offset and length of each packet in a compound packet (RFC 3550 6.1), where each packet states its own length.
+        /// Packets after one that is not well formed - another version, or running past the end - are left out.
         /// </summary>
         public static List<(int Offset, int Length)> SplitCompoundPacket(ReadOnlySpan<byte> compound)
         {
@@ -95,8 +95,8 @@ namespace SharpRTCP
         }
 
         /// <summary>
-        /// The length of the packet of a compound packet at an offset, as <see cref="SplitCompoundPacket"/> reads them, of no
-        /// list: 0 at its end, or of one not well formed.
+        /// The length of the packet at an offset in a compound packet, read as <see cref="SplitCompoundPacket"/> reads it but
+        /// without allocating a list: 0 at the end, or if the packet is not well formed.
         /// </summary>
         public static int GetPacketLength(ReadOnlySpan<byte> compound, int offset)
         {
@@ -109,7 +109,7 @@ namespace SharpRTCP
             return offset + length > compound.Length ? 0 : length;
         }
 
-        /// <summary>Packets end to end, as a compound packet is.</summary>
+        /// <summary>Joins packets end to end into a compound packet.</summary>
         public static byte[] CreateCompoundPacket(params byte[][] packets)
         {
             int length = 0;
@@ -132,10 +132,10 @@ namespace SharpRTCP
 
         #region Report blocks
 
-        /// <summary>A report block (RFC 3550 6.4.1), of <see cref="ReportBlockLength"/> bytes.</summary>
+        /// <summary>Reads a report block (RFC 3550 6.4.1) of <see cref="ReportBlockLength"/> bytes.</summary>
         public static ReportBlock ReadReportBlock(ReadOnlySpan<byte> block)
         {
-            // twenty four bits, signed: a receiver that took in duplicates reports fewer than none
+            // twenty four bits, signed: a receiver that received duplicates reports a negative loss
             int cumulative = (block[5] << 16) | (block[6] << 8) | block[7];
             if (cumulative >= 0x800000)
             {
@@ -155,11 +155,11 @@ namespace SharpRTCP
             };
         }
 
-        /// <summary>A report block (RFC 3550 6.4.1) about its source.</summary>
+        /// <summary>Writes a report block (RFC 3550 6.4.1) about its source.</summary>
         /// <returns><see cref="ReportBlockLength"/>.</returns>
         public static int WriteReportBlock(Span<byte> block, ReportBlock report)
         {
-            // twenty four bits, signed, so a receiver that took in duplicates reports fewer than none
+            // twenty four bits, signed, so a receiver that received duplicates can report a negative loss
             int lost = report.CumulativeLost;
             lost = lost > 0x7FFFFF ? 0x7FFFFF : lost < -0x800000 ? -0x800000 : lost;
 
@@ -175,7 +175,7 @@ namespace SharpRTCP
             return ReportBlockLength;
         }
 
-        // the report blocks of a report: as many as its count says, of those that fit in it
+        // reads a report's blocks: as many as its count says, as long as they fit in the packet
         private static void ReadReportBlocks(ReadOnlySpan<byte> packet, int at, List<ReportBlock> blocks)
         {
             int count = packet[0] & 0x1F;
@@ -186,7 +186,7 @@ namespace SharpRTCP
             }
         }
 
-        // the report blocks written after what comes before them: at most MaxReportBlocks of them
+        // writes the report blocks after the preceding fields: at most MaxReportBlocks of them
         private static int WriteReportBlocks(Span<byte> packet, int at, IReadOnlyList<ReportBlock> blocks, int count)
         {
             for (int i = 0; i < count; i++)
@@ -199,8 +199,8 @@ namespace SharpRTCP
         private static int BlockCount(IReadOnlyList<ReportBlock> blocks) => Math.Min(blocks?.Count ?? 0, MaxReportBlocks);
 
         /// <summary>
-        /// The report blocks of the receiver and sender reports of a compound packet, each with who reported it: what a
-        /// sender reads of how its streams arrive, whichever of the two the receiver sent them in.
+        /// The report blocks from the receiver and sender reports in a compound packet, each with the SSRC of its reporter:
+        /// what a sender reads to learn how its streams are arriving, whichever kind of report the receiver used.
         /// </summary>
         public static List<(uint Reporter, ReportBlock Block)> ReadReportBlocks(ReadOnlySpan<byte> compound)
         {
@@ -210,8 +210,8 @@ namespace SharpRTCP
         }
 
         /// <summary>
-        /// <see cref="ReadReportBlocks(ReadOnlySpan{byte})"/> into a list, what was in it cleared: of no allocation, of a list of
-        /// room enough.
+        /// <see cref="ReadReportBlocks(ReadOnlySpan{byte})"/> into a list, which is cleared first. Allocates nothing if the
+        /// list already has enough capacity.
         /// </summary>
         public static void ReadReportBlocks(ReadOnlySpan<byte> compound, List<(uint Reporter, ReportBlock Block)> blocks)
         {
@@ -240,11 +240,11 @@ namespace SharpRTCP
 
         #region Sender reports
 
-        /// <summary>The length of a sender report (RFC 3550 6.4.1) of a number of report blocks.</summary>
+        /// <summary>The length of a sender report (RFC 3550 6.4.1) with the given number of report blocks.</summary>
         public static int GetSenderReportLength(int blockCount) => SenderInformationEnd + ReportBlockLength * Math.Min(blockCount, MaxReportBlocks);
 
-        /// <summary>A sender report (RFC 3550 6.4.1): its header, its sender information, and a block of each of its reports.</summary>
-        /// <returns>Its length: <see cref="GetSenderReportLength"/> of the count of its blocks.</returns>
+        /// <summary>Writes a sender report (RFC 3550 6.4.1): its header, its sender information, and one block per report.</summary>
+        /// <returns>Its length: <see cref="GetSenderReportLength"/> for its number of blocks.</returns>
         public static int WriteSenderReport(Span<byte> packet, SenderReport report)
         {
             int count = BlockCount(report.Reports);
@@ -265,7 +265,7 @@ namespace SharpRTCP
             return packet;
         }
 
-        /// <summary>A sender report, and its report blocks, of one RTCP packet; false of another type, or of one too short.</summary>
+        /// <summary>Reads a sender report and its report blocks from one RTCP packet; false for another type, or a packet too short.</summary>
         public static bool TryReadSenderReport(ReadOnlySpan<byte> packet, out SenderReport report)
         {
             report = null;
@@ -280,8 +280,9 @@ namespace SharpRTCP
         }
 
         /// <summary>
-        /// A sender report, and its report blocks, of one RTCP packet into <paramref name="report"/>, one the caller keeps:
-        /// of no allocation, once its list of blocks has grown. False of another type, or of one too short, the report as it was.
+        /// Reads a sender report and its report blocks from one RTCP packet into <paramref name="report"/>, which the caller
+        /// keeps: allocates nothing once its list of blocks has grown. False for another type, or a packet too short, leaving
+        /// the report unchanged.
         /// </summary>
         public static bool TryReadSenderReport(ReadOnlySpan<byte> packet, SenderReport report)
         {
@@ -298,7 +299,7 @@ namespace SharpRTCP
             return true;
         }
 
-        // a sender report of a packet of its type, long enough, into one read before: what it had overwritten
+        // reads a sender report from a packet already checked for type and length into an existing report, overwriting its contents
         private static void ReadSenderReport(ReadOnlySpan<byte> packet, SenderReport report)
         {
             report.SSRC = BinaryPrimitives.ReadUInt32BigEndian(packet.Slice(4));
@@ -310,7 +311,7 @@ namespace SharpRTCP
             ReadReportBlocks(packet, SenderInformationEnd, report.Reports);
         }
 
-        /// <summary>The sender reports of a compound packet.</summary>
+        /// <summary>The sender reports in a compound packet.</summary>
         public static List<SenderReport> ReadSenderReports(ReadOnlySpan<byte> compound)
         {
             var reports = new List<SenderReport>();
@@ -319,8 +320,8 @@ namespace SharpRTCP
         }
 
         /// <summary>
-        /// <see cref="ReadSenderReports(ReadOnlySpan{byte})"/> into a list, the reports already in it overwritten and those
-        /// left over removed: of no allocation, of as many reports as it had.
+        /// <see cref="ReadSenderReports(ReadOnlySpan{byte})"/> into a list, overwriting the reports already in it and removing
+        /// any left over. Allocates nothing if the list already holds as many reports as the packet has.
         /// </summary>
         public static void ReadSenderReports(ReadOnlySpan<byte> compound, List<SenderReport> reports)
         {
@@ -346,14 +347,14 @@ namespace SharpRTCP
 
         #region Receiver reports
 
-        /// <summary>The length of a receiver report (RFC 3550 6.4.2) of a number of report blocks.</summary>
+        /// <summary>The length of a receiver report (RFC 3550 6.4.2) with the given number of report blocks.</summary>
         public static int GetReceiverReportLength(int blockCount) => HeaderLength + ReportBlockLength * Math.Min(blockCount, MaxReportBlocks);
 
         /// <summary>
-        /// A receiver report (RFC 3550 6.4.2): its header, and a block of each of its reports. Of none - nothing has arrived to
-        /// report on - it still goes, because it is also what says the receiver is still there.
+        /// Writes a receiver report (RFC 3550 6.4.2): its header, and one block per report. With no blocks - nothing has
+        /// arrived to report on - it is still sent, because it also tells the sender the receiver is still there.
         /// </summary>
-        /// <returns>Its length: <see cref="GetReceiverReportLength"/> of the count of its blocks.</returns>
+        /// <returns>Its length: <see cref="GetReceiverReportLength"/> for its number of blocks.</returns>
         public static int WriteReceiverReport(Span<byte> packet, ReceiverReport report)
         {
             int count = BlockCount(report.Reports);
@@ -369,7 +370,7 @@ namespace SharpRTCP
             return packet;
         }
 
-        /// <summary>A receiver report, and its report blocks, of one RTCP packet; false of another type, or of one too short.</summary>
+        /// <summary>Reads a receiver report and its report blocks from one RTCP packet; false for another type, or a packet too short.</summary>
         public static bool TryReadReceiverReport(ReadOnlySpan<byte> packet, out ReceiverReport report)
         {
             report = null;
@@ -383,7 +384,7 @@ namespace SharpRTCP
             return true;
         }
 
-        /// <summary>The receiver reports of a compound packet.</summary>
+        /// <summary>The receiver reports in a compound packet.</summary>
         public static List<ReceiverReport> ReadReceiverReports(ReadOnlySpan<byte> compound)
         {
             var reports = new List<ReceiverReport>();
@@ -401,7 +402,7 @@ namespace SharpRTCP
 
         #region Source descriptions
 
-        /// <summary>The length of a source description of the CNAME of one source.</summary>
+        /// <summary>The length of a source description carrying the CNAME of one source.</summary>
         public static int GetSourceDescriptionLength(string cname)
         {
             int nameLength = Math.Min(Encoding.UTF8.GetByteCount(cname ?? ""), 255);
@@ -411,8 +412,8 @@ namespace SharpRTCP
         }
 
         /// <summary>
-        /// A source description of the CNAME of a source (RFC 3550 6.5.1), which every compound RTCP packet carries (RFC 3550
-        /// 6.1): its chunk's items end with a null, and are padded to 32 bits.
+        /// Writes a source description carrying the CNAME of a source (RFC 3550 6.5.1), which every compound RTCP packet
+        /// carries (RFC 3550 6.1). The chunk's items end with a null and are padded to 32 bits.
         /// </summary>
         /// <returns>Its length: <see cref="GetSourceDescriptionLength"/>.</returns>
         public static int WriteSourceDescription(Span<byte> packet, uint ssrc, string cname)
@@ -423,7 +424,7 @@ namespace SharpRTCP
             WriteHeader(packet, 1, PacketType.SourceDescription, length / 4 - 1, ssrc);
             packet[8] = SDESItemCNAME;
 #if NET8_0_OR_GREATER
-            // the name encoded in place, of no array: of one that fits whole, as a CNAME does
+            // encodes the name in place without an array, when it fits whole, as a CNAME does
             int byteCount = Encoding.UTF8.GetByteCount(cname ?? "");
             if (byteCount <= 255)
             {
@@ -439,7 +440,7 @@ namespace SharpRTCP
             return length;
         }
 
-        /// <summary>A source description of the CNAME of a source, in a new array.</summary>
+        /// <summary>A source description carrying the CNAME of a source, in a new array.</summary>
         public static byte[] CreateSourceDescription(uint ssrc, string cname)
         {
             byte[] packet = new byte[GetSourceDescriptionLength(cname)];
@@ -451,11 +452,11 @@ namespace SharpRTCP
 
         #region Feedback and goodbye
 
-        /// <summary>A Picture Loss Indication (RFC 4585 6.3.1): asks the sender of a source for a key frame.</summary>
+        /// <summary>Writes a Picture Loss Indication (RFC 4585 6.3.1), which asks the sender of a source for a key frame.</summary>
         /// <returns><see cref="PictureLossIndicationLength"/>.</returns>
         public static int WritePictureLossIndication(Span<byte> packet, uint ssrc, uint mediaSSRC)
         {
-            // its format in the field a report's count is in, and of no feedback control information
+            // the format goes in the field that holds a report's count, and there is no feedback control information
             WriteHeader(packet, PsfbFormatPictureLossIndication, PacketType.PayloadFeedback, PictureLossIndicationLength / 4 - 1, ssrc);
             BinaryPrimitives.WriteUInt32BigEndian(packet.Slice(8), mediaSSRC);
             return PictureLossIndicationLength;
@@ -469,7 +470,7 @@ namespace SharpRTCP
             return packet;
         }
 
-        /// <summary>A goodbye (RFC 3550 6.6) of one source: it is leaving.</summary>
+        /// <summary>Writes a goodbye (RFC 3550 6.6) for one source, saying it is leaving.</summary>
         /// <returns><see cref="GoodbyeLength"/>.</returns>
         public static int WriteGoodbye(Span<byte> packet, uint ssrc)
         {
@@ -477,7 +478,7 @@ namespace SharpRTCP
             return GoodbyeLength;
         }
 
-        /// <summary>A goodbye of one source, in a new array.</summary>
+        /// <summary>A goodbye for one source, in a new array.</summary>
         public static byte[] CreateGoodbye(uint ssrc)
         {
             byte[] packet = new byte[GoodbyeLength];

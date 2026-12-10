@@ -221,13 +221,13 @@ namespace SharpRTSPServer.Tests
         {
             var track = new AV1Track();
 
-            // a frame header (3) and a tile group (4): the frame of an encoder that does not make OBU_FRAME
+            // a frame header (3) and a tile group (4): a frame from an encoder that does not produce OBU_FRAME
             byte frameHeader = (3 << 3);
             byte tileGroup = (4 << 3);
 
             var packets = Packetize(track, new byte[] { frameHeader, 0xAA }, new byte[] { tileGroup, 0xBB, 0xCC });
 
-            // together in one packet, each OBU element of its length
+            // together in one packet, each OBU element preceded by its length
             byte[] packet = Assert.ContainsSingle(packets);
             CollectionAssert.AreEqual(new byte[] { 2, frameHeader, 0xAA, 3, tileGroup, 0xBB, 0xCC }, packet.Skip(13).ToArray());
             Assert.IsTrue(IsMarkerSet(packet), "the tile group closes the frame");
@@ -412,7 +412,7 @@ namespace SharpRTSPServer.Tests
         [DynamicData(nameof(NalTracks))]
         public void ShortNalIsSentWholeRatherThanFragmented(ITrack track)
         {
-            // of a two byte NAL header of H265 and H266, and a byte more: a NAL this small is never fragmented
+            // the two byte NAL header of H265 and H266 plus one more byte: a NAL this small is never fragmented
             byte[] nal = { 0x26, 0x01, 0xAA };
             byte[] packet = Assert.ContainsSingle(Packetize(track, nal));
 

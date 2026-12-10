@@ -27,8 +27,8 @@ using System.Linq;
 namespace SharpRTCP.Tests
 {
     /// <summary>
-    /// Reports read as they are written: report blocks, sender reports of compound packets, source descriptions and Picture
-    /// Loss Indications; and RTCP told from the RTP it shares a transport with.
+    /// Reports are read back as they were written: report blocks, sender reports in compound packets, source descriptions
+    /// and Picture Loss Indications; and RTCP is told apart from the RTP it shares a transport with.
     /// </summary>
     [TestClass]
     public sealed class RTCPUtilitiesTests
@@ -177,7 +177,7 @@ namespace SharpRTCP.Tests
         [TestMethod]
         public void TheBlocksOfASenderReportAreReadToo()
         {
-            // a sender report of a block: its 20 bytes of sender information before it
+            // a sender report with one report block, which follows the 20 bytes of sender information
             byte[] sender = SenderReport(Them, 0, 0, 1, 1);
             byte[] packet = new byte[sender.Length + RTCPUtilities.ReportBlockLength];
             sender.CopyTo(packet, 0);
@@ -232,7 +232,7 @@ namespace SharpRTCP.Tests
         {
             byte[] sdes = RTCPUtilities.CreateSourceDescription(Us, "cname");
 
-            // header 4, SSRC 4, the item's type and length 2, the name 5, the null that ends the items 1: 32 bits each
+            // header 4, SSRC 4, the item's type and length 2, the name 5, the null that ends the items 1: whole 32-bit words
             Assert.HasCount(16, sdes);
             Assert.AreEqual(0x81, sdes[0], "one chunk");
             Assert.AreEqual(PacketType.SourceDescription, sdes[1]);

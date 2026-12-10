@@ -81,7 +81,7 @@ namespace SharpRTSPClient.Tests
             return result;
         }
 
-        /// <summary>The frames SharpRTP's depacketizer makes whole of each packet, the packet's RTP header read as the client reads it.</summary>
+        /// <summary>The frames SharpRTP's depacketizer completes with each packet, whose RTP header is read as the client reads it.</summary>
         private static List<List<byte[]>> FramesOf(IRTPDepacketizer depacketizer, IEnumerable<byte[]> packets)
         {
             var sink = new Frames();
@@ -195,7 +195,7 @@ namespace SharpRTSPClient.Tests
 
             var pictures = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP9", 90000)), first.Concat(second).Concat(third));
 
-            // of no key frame, a decoder can do nothing with what refers to one: the next key frame is the first
+            // without the key frame, a decoder can do nothing with frames that refer to it: the next key frame is the first handed out
             byte[] picture = Assert.ContainsSingle(Assert.ContainsSingle(pictures));
             Assert.AreEqual(100, picture.Length);
             Assert.AreEqual(0x82, picture[0]);
@@ -229,7 +229,7 @@ namespace SharpRTSPClient.Tests
             byte[] Packet(byte[] descriptor, byte[] frame) =>
                 new byte[] { 0x80, 0xE0, 0, (byte)sequence, 0, 0, 0x0B, (byte)(0xB8 + sequence++), 0, 0, 0, 1 }.Concat(descriptor).Concat(frame).ToArray();
 
-            // flexible: a picture ID of 7 bits, layer indices, B and E; the inter frame of a reference diff
+            // flexible: a 7-bit picture ID, layer indices, B and E; the inter frame with a reference diff
             var flexible = Depacketize(RTPPayloadFormats.CreateDepacketizer(new RTPPayloadFormat("VP9", 90000)), new[]
             {
                 Packet(new byte[] { 0xBC, 0x05, 0x00 }, key),

@@ -121,7 +121,7 @@ namespace SharpRTSPServer.Tests
         /// busy for longer than any healthy write takes.
         /// <para>
         /// Staged here rather than with real clients, because a write only blocks once the socket
-        /// buffers at both ends are full, and how long that takes is the operating system business.
+        /// buffers at both ends are full, and how long that takes is the operating system's business.
         /// A write that waits on demand says the same thing and says it every time.
         /// </para>
         /// </remarks>

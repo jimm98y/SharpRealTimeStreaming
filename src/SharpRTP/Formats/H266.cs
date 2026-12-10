@@ -24,8 +24,8 @@ using System;
 namespace SharpRTP
 {
     /// <summary>
-    /// The access units of a track of H.266 (RFC 9328) sent: single NAL units, AP and FU, of no DONL; P on the last fragment
-    /// of an access unit's last NAL unit. Of <see cref="NalUnitPacketizer"/>.
+    /// Sends the access units of an H.266 track (RFC 9328): single NAL units, AP and FU, without DONL; P is set on the last
+    /// fragment of an access unit's last NAL unit. Built on <see cref="NalUnitPacketizer"/>.
     /// </summary>
     internal sealed class H266Packetizer : NalUnitPacketizer
     {
@@ -35,10 +35,10 @@ namespace SharpRTP
 
         private protected override bool IsKeyNalUnit(ReadOnlySpan<byte> nal) => H266.IsKeyNalUnit(nal);
 
-        // of H.266, a picture's slices may be of types mixed: a random access point may come after a slice not of one
+        // in H.266, a picture's slices may have mixed types: a random access slice may follow one that is not
         private protected override bool IsSliceOfOneType(ReadOnlySpan<byte> nal) => false;
 
-        // F of any, the lowest layer and temporal id of them all (RFC 9328 4.3.2): F at bit 16, the layer at 8, the temporal id at 0
+        // F set if any NAL unit has it, the lowest layer and temporal id among them (RFC 9328 4.3.2): F at bit 16, the layer at 8, the temporal id at 0
         private protected override int AggregateSeed => (63 << 8) | 7;
 
         private protected override int AggregateOf(int fields, ReadOnlySpan<byte> nal)
@@ -54,7 +54,7 @@ namespace SharpRTP
             packet[1] = (byte)((H266.Ap << 3) | (fields & 7));
         }
 
-        // F, Z and the layer of the NAL unit, of type FU and its temporal id (RFC 9328 4.3.3)
+        // F, Z and the layer from the NAL unit, then type FU and the NAL unit's temporal id (RFC 9328 4.3.3)
         private protected override void WriteFragmentHeader(Span<byte> packet, ReadOnlySpan<byte> nal)
         {
             packet[0] = nal[0];
@@ -66,12 +66,12 @@ namespace SharpRTP
     }
 
     /// <summary>
-    /// The access units of the packets of a track of H.266 (RFC 9328): single NAL units, AP and FU, of DONL or of none. Of
-    /// <see cref="NalUnitDepacketizer"/>.
+    /// Reassembles the access units from the packets of an H.266 track (RFC 9328): single NAL units, AP and FU, with or
+    /// without DONL. Built on <see cref="NalUnitDepacketizer"/>.
     /// </summary>
     internal sealed class H266Depacketizer : NalUnitDepacketizer
     {
-        /// <param name="donl">The payloads of decoding order numbers (RFC 9328 4.3): of a format of sprop-max-don-diff or sprop-depack-buf-nalus above 0, <see cref="NalUnitDepacketizer.HasDonl"/>. Taken as in decoding order, as they come.</param>
+        /// <param name="donl">Whether the payloads carry decoding order numbers (RFC 9328 4.3): true for a format with sprop-max-don-diff or sprop-depack-buf-nalus above 0, as <see cref="NalUnitDepacketizer.HasDonl"/> tells. The payloads are assumed to arrive in decoding order.</param>
         public H266Depacketizer(bool donl = false) : base(H266.HeaderLength, H266.Ap, H266.Fu, donl) { }
 
         private protected override int Type(ReadOnlySpan<byte> payload) => H266.Type(payload);
@@ -85,7 +85,7 @@ namespace SharpRTP
         }
     }
 
-    /// <summary>The NAL unit header of H.266 (H.266 7.3.1.2): F, Z, the layer id, the type of 5 bits and the temporal id, of two bytes.</summary>
+    /// <summary>The H.266 NAL unit header (H.266 7.3.1.2): two bytes of F, Z, the layer id, a 5-bit type and the temporal id.</summary>
     internal static class H266
     {
         internal const int HeaderLength = 2;
@@ -96,7 +96,7 @@ namespace SharpRTP
         /// <summary>The payload type of a fragment.</summary>
         internal const int Fu = 29;
 
-        /// <summary>The type of a NAL unit, or of a payload, of its header.</summary>
+        /// <summary>The type of a NAL unit, or of a payload, from its header.</summary>
         internal static int Type(ReadOnlySpan<byte> nal) => nal[1] >> 3;
 
         /// <summary>Whether a NAL unit is an IRAP (7 to 10) or a parameter set (12 to 16).</summary>

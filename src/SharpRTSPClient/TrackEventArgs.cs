@@ -38,7 +38,7 @@ namespace SharpRTSPClient
             Set(trackIndex, kind, codec, data);
         }
 
-        // the receiving thread's own, filled for each frame
+        // owned by the receiving thread and refilled for each frame
         internal TrackDataEventArgs()
         {
         }
@@ -87,7 +87,7 @@ namespace SharpRTSPClient
             Set(trackIndex, kind, codec, data);
         }
 
-        // the receiving thread's own, filled for each packet
+        // owned by the receiving thread and refilled for each packet
         internal TrackRawRtpEventArgs()
         {
         }
@@ -132,7 +132,7 @@ namespace SharpRTSPClient
             Set(trackIndex, kind, codec, data);
         }
 
-        // the receiving thread's own, filled for each packet
+        // owned by the receiving thread and refilled for each packet
         internal TrackRawRtcpEventArgs()
         {
         }

@@ -24,8 +24,8 @@ using System;
 namespace SharpRTP
 {
     /// <summary>
-    /// The access units of a track of H.264 (RFC 6184) sent, in packet mode 1: single NAL units, STAP-A and FU-A. Of
-    /// <see cref="NalUnitPacketizer"/>.
+    /// Sends the access units of an H.264 track (RFC 6184) in packetization mode 1: single NAL units, STAP-A and FU-A.
+    /// Built on <see cref="NalUnitPacketizer"/>.
     /// </summary>
     internal sealed class H264Packetizer : NalUnitPacketizer
     {
@@ -37,7 +37,7 @@ namespace SharpRTP
 
         private protected override bool IsSliceOfOneType(ReadOnlySpan<byte> nal) => H264.IsSlice(nal);
 
-        // F of any, the highest NRI of them (RFC 6184 5.7.1)
+        // F set if any NAL unit has it, and the highest NRI among them (RFC 6184 5.7.1)
         private protected override int AggregateSeed => 0;
 
         private protected override int AggregateOf(int fields, ReadOnlySpan<byte> nal) =>
@@ -46,14 +46,14 @@ namespace SharpRTP
         private protected override void WriteAggregateHeader(Span<byte> packet, int fields) =>
             packet[0] = (byte)(fields | H264.StapA);
 
-        // F and NRI of the NAL unit, of type FU-A (RFC 6184 5.8)
+        // F and NRI from the NAL unit, with type FU-A (RFC 6184 5.8)
         private protected override void WriteFragmentHeader(Span<byte> packet, ReadOnlySpan<byte> nal) =>
             packet[0] = (byte)((nal[0] & 0xE0) | H264.FuA);
     }
 
     /// <summary>
-    /// The access units of the packets of a track of H.264 (RFC 6184): single NAL units, STAP-A and FU-A. Of
-    /// <see cref="NalUnitDepacketizer"/>; of the interleaved mode (STAP-B, MTAP, FU-B), and of a type of none, not taken.
+    /// Reassembles the access units from the packets of an H.264 track (RFC 6184): single NAL units, STAP-A and FU-A.
+    /// Built on <see cref="NalUnitDepacketizer"/>; the interleaved mode (STAP-B, MTAP, FU-B) and undefined types are refused.
     /// </summary>
     internal sealed class H264Depacketizer : NalUnitDepacketizer
     {
@@ -61,14 +61,14 @@ namespace SharpRTP
 
         private protected override int Type(ReadOnlySpan<byte> payload) => H264.Type(payload);
 
-        // STAP-B 25, MTAP16 26, MTAP24 27, FU-B 29, and 0, 30 and 31 of no type
+        // STAP-B 25, MTAP16 26, MTAP24 27, FU-B 29, and the undefined types 0, 30 and 31
         private protected override bool IsRefused(int type) => type == 25 || type == 26 || type == 27 || type == 29 || type == 0 || type >= 30;
 
         private protected override void WriteNalUnitHeader(Span<byte> nalHeader, ReadOnlySpan<byte> payload, byte fu) =>
             nalHeader[0] = (byte)((payload[0] & 0xE0) | (fu & 0x1F));
     }
 
-    /// <summary>The NAL unit header of H.264 (H.264 7.3.1): F, NRI, and the type of 5 bits, of one byte.</summary>
+    /// <summary>The H.264 NAL unit header (H.264 7.3.1): one byte of F, NRI, and a 5-bit type.</summary>
     internal static class H264
     {
         internal const int HeaderLength = 1;
@@ -79,7 +79,7 @@ namespace SharpRTP
         /// <summary>The payload type of a fragment.</summary>
         internal const int FuA = 28;
 
-        /// <summary>The type of a NAL unit, or of a payload, of its header.</summary>
+        /// <summary>The type of a NAL unit, or of a payload, from its header.</summary>
         internal static int Type(ReadOnlySpan<byte> nal) => nal[0] & 0x1F;
 
         /// <summary>Whether a NAL unit is an IDR (5) or an SPS (7).</summary>
@@ -91,7 +91,7 @@ namespace SharpRTP
             return type == 5 || type == 7;
         }
 
-        /// <summary>Whether a NAL unit is of a coded slice (H.264 7.4.1): 1 to 5.</summary>
+        /// <summary>Whether a NAL unit is a coded slice (H.264 7.4.1): types 1 to 5.</summary>
         internal static bool IsSlice(ReadOnlySpan<byte> nal)
         {
             if (nal.Length < HeaderLength)

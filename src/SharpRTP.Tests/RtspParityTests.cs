@@ -7,7 +7,7 @@ using static SharpRTP.Tests.PayloadFormatTests;
 
 namespace SharpRTP.Tests
 {
-    /// <summary>What SharpRTSPServer's tracks and SharpRTSPClient's payload processors do, done here too.</summary>
+    /// <summary>What SharpRTSPServer's tracks and SharpRTSPClient's payload processors do is done here as well.</summary>
     [TestClass]
     public class RtspParityTests
     {
@@ -52,10 +52,10 @@ namespace SharpRTP.Tests
 
         private static Sink Receive(RTPPayloadFormat format, IEnumerable<Packet> packets) => Receive(RTPPayloadFormats.CreateDepacketizer(format), packets);
 
-        // a temporal unit of AV1 of no sequence header: a temporal delimiter and a frame
+        // an AV1 temporal unit without a sequence header: a temporal delimiter and a frame
         private static byte[] Av1Frame(int seed) => Concat(new byte[] { 0x12, 0 }, new byte[] { 0x32, 100 }, Data(100, seed));
 
-        // H.266's NAL unit header: of layer 0, its type, of a temporal id of 0
+        // H.266's NAL unit header: layer 0, the given type, temporal id 0
         private static byte[] H266Nal(int type, int length, int seed) => Concat(Start, new byte[] { 0, (byte)((type << 3) | 1) }, Data(length, seed));
 
         [TestMethod]
@@ -64,7 +64,7 @@ namespace SharpRTP.Tests
             void Is(bool expected, string codec, byte[] frame) =>
                 Assert.AreEqual(expected, RTPPayloadFormats.CreatePacketizer(Format(codec)).IsKeyFrame(frame), codec);
 
-            // H.264: an SPS, an IDR - of a start code or none; a P slice
+            // H.264: an SPS, an IDR - with or without a start code; a P slice
             Is(true, "H264", H264AccessUnit(1));
             Is(true, "H264", Concat(new byte[] { 0x65 }, Data(100, 1)));
             Is(false, "H264", Concat(Start, new byte[] { 0x41 }, Data(100, 1)));
@@ -76,7 +76,7 @@ namespace SharpRTP.Tests
             Is(true, "H266", H266Nal(7, 100, 1));
             Is(true, "H266", Concat(H266Nal(15, 10, 1), H266Nal(0, 100, 2)));
             Is(false, "H266", H266Nal(0, 100, 1));
-            // AV1: of a sequence header; of none
+            // AV1: with a sequence header; without one
             Is(true, "AV1", Av1TemporalUnit(1));
             Is(false, "AV1", Av1Frame(1));
             // VP8 and VP9: a key frame; an inter frame
@@ -84,11 +84,11 @@ namespace SharpRTP.Tests
             Is(false, "VP8", Concat(new byte[] { 0x11 }, Data(100, 1)));
             Is(true, "VP9", Concat(Vp9Key, Data(100, 1)));
             Is(false, "VP9", Concat(new byte[] { 0x86 }, Data(100, 1)));
-            // MPEG-4 Visual: an I-VOP, of the VOL before it, and of the headers alone; a P-VOP
+            // MPEG-4 Visual: an I-VOP with the VOL before it, and the headers alone; a P-VOP
             Is(true, "MP4V-ES", Concat(new byte[] { 0, 0, 1, 0x20, 8, 8 }, new byte[] { 0, 0, 1, 0xB6, 0x10 }, Data(100, 1)));
             Is(true, "MP4V-ES", new byte[] { 0, 0, 1, 0xB0, 1, 0, 0, 1, 0x20, 8 });
             Is(false, "MP4V-ES", Concat(new byte[] { 0, 0, 1, 0xB6, 0x50 }, Data(100, 1)));
-            // audio, images, transport streams and documents: every one
+            // audio, images, transport streams and documents: every frame
             foreach (var codec in new[] { "opus", "PCMU", "PCMA", "G722", "G726-32", "AMR", "JPEG", "MP2T", "vnd.onvif.metadata" })
                 Is(true, codec, Data(100, 1));
             Assert.IsTrue(RTPPayloadFormats.CreatePacketizer(Aac).IsKeyFrame(Data(100, 1)));
@@ -114,7 +114,7 @@ namespace SharpRTP.Tests
             };
             var frames = new[] { Inter(1), Inter(2), Key(3), Inter(4) };
             var sink = Receive(Format(codec), Send(Format(codec), frames, 1100, 3000));
-            // the two before it dropped, each told of: a key frame to be asked for
+            // the two frames before it are dropped, each reported as lost so that a key frame can be requested
             Assert.AreEqual(2, sink.Lost);
             Assert.AreEqual(2, sink.Frames.Count);
             CollectionAssert.AreEqual(frames[2], sink.Frames[0].Data);
@@ -134,7 +134,7 @@ namespace SharpRTP.Tests
             depacketizer.Depacketize(piece, seq++, 0, true, sink);
             Assert.AreEqual(1, sink.Lost);
             Assert.AreEqual(0, sink.Frames.Count);
-            // the next one taken
+            // the next one is taken
             depacketizer.Depacketize(piece, seq++, 3000, true, sink);
             Assert.AreEqual(1, sink.Frames.Count);
         }
@@ -145,7 +145,7 @@ namespace SharpRTP.Tests
             foreach (var codec in new[] { "opus", "PCMU", "PCMA", "G722", "G726-16" })
                 Assert.IsTrue(Send(Format(codec), new[] { Data(80, 1), Data(80, 2) }, 1400, 960).All(p => p.Marker), codec);
             var amr = new RTPPayloadFormat("AMR", 8000, 1, "octet-align=1");
-            // NO_DATA frames, of no speech bits
+            // NO_DATA frames, which have no speech bits
             Assert.IsTrue(Send(amr, new[] { new byte[] { 0x7C, 0x7C }, new byte[] { 0x7C } }, 1400, 320).All(p => p.Marker));
             Assert.IsTrue(Send(Aac, new[] { Data(300, 1), Data(3000, 2) }, 1400, 1024).Last().Marker);
         }
@@ -158,7 +158,7 @@ namespace SharpRTP.Tests
             var frames = Enumerable.Range(0, 7).Select(i => Data(200 + i, i)).ToArray();
             var options = new RTPPacketizerOptions { FramesPerPacket = 3, HeaderBeforeEachFrame = headerBeforeEach };
             var packets = Send(Aac, frames, 1400, 1024, options);
-            // two of three each, of the first's timestamp; the seventh held still
+            // two packets of three frames each, with the first frame's timestamp; the seventh is still held back
             Assert.AreEqual(2, packets.Count);
             Assert.AreEqual(0u, packets[0].Timestamp);
             Assert.AreEqual(3072u, packets[1].Timestamp);
@@ -166,7 +166,7 @@ namespace SharpRTP.Tests
             var payload = packets[0].Payload;
             if (headerBeforeEach)
             {
-                // a section of 16 bits, then its access unit, three times
+                // an AU header section with one 16-bit header, then its access unit, three times
                 Assert.AreEqual(2 + 2 + 200 + 2 + 2 + 201 + 2 + 2 + 202, payload.Length);
                 Assert.AreEqual(16, (payload[0] << 8) | payload[1]);
                 Assert.AreEqual(16, (payload[4 + 200] << 8) | payload[4 + 200 + 1]);
@@ -194,7 +194,7 @@ namespace SharpRTP.Tests
         [DataRow(true)]
         public void AacOfFramesPerPacketSendsAsManyAsFit(bool headerBeforeEach)
         {
-            // of 500 bytes, two of a payload of 1100; of 2000, one alone in fragments
+            // two 500-byte frames fit in a 1100-byte payload; a 2000-byte frame goes alone, in fragments
             var frames = new[] { Data(500, 1), Data(500, 2), Data(500, 3), Data(2000, 4), Data(300, 5), Data(500, 6) };
             var options = new RTPPacketizerOptions { FramesPerPacket = 3, HeaderBeforeEachFrame = headerBeforeEach };
             var packets = Send(Aac, frames, 1100, 1024, options);
@@ -220,7 +220,7 @@ namespace SharpRTP.Tests
             CollectionAssert.AreEqual(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0, 16, (byte)'J', (byte)'F', (byte)'I', (byte)'F', 0 }, made.Take(11).ToArray());
         }
 
-        // the first packet of an image, of its tables taken out: of a length of 0, those of the Q before
+        // an image's first packet with its tables taken out: a length of 0 means the tables given before for that Q
         private static byte[] WithoutTables(byte[] payload)
         {
             Assert.AreEqual(255, payload[5]);
@@ -242,7 +242,7 @@ namespace SharpRTP.Tests
             Assert.AreEqual(2, sink.Frames.Count);
             CollectionAssert.AreEqual(whole[1].Data, sink.Frames[1].Data);
 
-            // of none given before: dropped
+            // if none were given before, the image is dropped
             sink = Receive(format, packets.Skip(second));
             Assert.AreEqual(1, sink.Lost);
             Assert.AreEqual(0, sink.Frames.Count);
@@ -272,7 +272,7 @@ namespace SharpRTP.Tests
             Assert.AreEqual(0, sink.Lost);
             CollectionAssert.AreEqual(whole, sink.Frames.Single().Data);
 
-            // of another profile, passed over
+            // an extension with another profile is ignored
             depacketizer = RTPPayloadFormats.CreateDepacketizer(format);
             ((IRTPHeaderExtensionReader)depacketizer).ReadHeaderExtension(0xBEDE, jpeg);
             Assert.AreEqual(1, Receive(depacketizer, packets).Lost);
@@ -314,7 +314,7 @@ namespace SharpRTP.Tests
             Assert.AreEqual(0, relay.Lost);
         }
 
-        // what is written, received at once
+        // each payload written is depacketized straight away
         private sealed class Relay : IRTPPayloadWriter, IRTPFrameSink
         {
             private readonly IRTPDepacketizer _depacketizer;

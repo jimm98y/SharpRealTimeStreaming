@@ -74,9 +74,6 @@ namespace SharpRTSPServer
         /// <summary>
         /// Is the track ready?
         /// </summary>
-        /// <summary>
-        /// Is the track ready?
-        /// </summary>
         /// <remarks>
         /// The VPS is optional. RFC 7798 makes all three sprop parameters optional, and some cameras
         /// (HikVision among them) only ever send SPS and PPS - the client already accepts such a
@@ -169,7 +166,7 @@ namespace SharpRTSPServer
         {
             lock (Packetizing)
             {
-                // of a NAL unit larger than a packet, fragments; of small ones together, an aggregate
+                // a NAL unit larger than a packet is fragmented; small ones are aggregated together
                 var packetizer = _packetizer ??= CreateNalUnitPacketizer(new RTPPayloadFormat(Codec, VideoClock));
                 var units = NalUnits(samples);
                 packets.IsKeyFrame = packetizer.IsKeyFrame(units);

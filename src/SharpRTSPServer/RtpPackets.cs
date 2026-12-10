@@ -49,18 +49,21 @@ namespace SharpRTSPServer
         /// Where the buffers come from.
         /// </summary>
         /// <remarks>
+        /// <para>
         /// Not the shared pool. These are rented by whichever thread produced the frame and given
         /// back by whichever wrote it, and the shared pool keeps a small cache per thread - so a
         /// buffer handed back by a writer never reaches the producer that wants one, and the producer
         /// allocates instead. A pool without that cache costs a lock and gives back what it was given.
-        /// </remarks>
-        /// <remarks>
+        /// </para>
+        /// <para>
         /// Deeper than the default of fifty buffers a size, because the buffers of every frame still
         /// queued for a client are out on loan at once - a client that is a little behind, times the
         /// packets in a frame, is past fifty without trying. Past the depth the pool simply allocates,
-        /// which is what it was quietly doing. Of 1024, of 1000 streams each keeping its last keyframe
-        /// and all fed at one wake-up of a timer, it still ran dry and allocated 1.6 MB a second; the
-        /// buffers are made only as they are needed, so a small server keeps no more than it lends.
+        /// which is what it was quietly doing. With 1024, and 1000 streams each keeping its last
+        /// keyframe and all fed on one timer wake-up, it still ran dry and allocated 1.6 MB a second.
+        /// The buffers are allocated only as they are needed, so a small server keeps no more than it
+        /// lends.
+        /// </para>
         /// </remarks>
         private static ArrayPool<byte> Buffers = ArrayPool<byte>.Create(MOST_BYTES, DEFAULT_BUFFERS_OF_A_SIZE);
 
@@ -72,24 +75,25 @@ namespace SharpRTSPServer
         private static int _buffersOfASize = DEFAULT_BUFFERS_OF_A_SIZE;
 
         /// <summary>
-        /// How many spare buffers of each size the packets of every stream are pooled of; 16384 unless set.
+        /// How many spare buffers of each size are kept in the pool shared by the packets of every stream; 16384 unless set.
         /// </summary>
         /// <remarks>
         /// <para>
-        /// The buffers lent out are not limited by this, only the spare ones kept: past it, a buffer given back is let go
-        /// to the GC, and one asked for once none is spare is made. So the number lent out may swing by this much and
-        /// nothing be made nor dropped of it - a server whose streams' frames out at once, and the keyframes they keep for
-        /// clients joining, rise and fall by more than this makes and drops the difference each time. Once none of a
-        /// packet's size is spare, one of the next size up is lent if one is, and kept of that size as it is given back:
-        /// so of packets of one size, the swing taken is up to twice this, half of it of buffers twice as long. Of streams fed in
-        /// step - many of one file, looped at once - their keyframes are kept and let go of together: of 1000 of them, a
-        /// swing of some 30000 buffers of 2 KB, and the server made 3 to 7 MB each minute.
+        /// This does not limit the buffers lent out, only the spare ones kept: beyond it, a returned buffer is released to
+        /// the GC, and a request made when none is spare allocates a new one. So the number lent out can swing by this much
+        /// without anything being allocated or dropped. A server where the frames in flight across all its streams, plus
+        /// the keyframes kept for joining clients, rise and fall by more than this allocates and drops the difference each
+        /// time. When no buffer of a packet's size is spare, the pool lends one of the next size up if it has one, and keeps
+        /// it at that size when it is returned; so for packets of one size, the swing absorbed is up to twice this, half of
+        /// it in buffers twice as long. Streams fed in step (many streams of one file, looped together) keep and release
+        /// their keyframes together: with 1000 of them, the swing was some 30000 buffers of 2 KB, and the server allocated
+        /// 3 to 7 MB each minute.
         /// </para>
         /// <para>
-        /// The buffers are made only as they are needed and kept once given back, up to this many of each size, for the
-        /// life of the process: of a larger number, the memory of the largest swing stays. Set it before the first
-        /// stream is fed; set later, the spare buffers kept until then are let go, and those lent out are kept of the new
-        /// pool as they are given back.
+        /// Buffers are allocated only as they are needed and, once returned, kept for the life of the process, up to this
+        /// many of each size: with a larger number, the memory of the largest swing stays allocated. Set it before the
+        /// first stream is fed. If it is set later, the spare buffers kept until then are released, and the buffers still
+        /// lent out go into the new pool when they are returned.
         /// </para>
         /// </remarks>
         public static int PooledBuffersPerSize
@@ -108,25 +112,25 @@ namespace SharpRTSPServer
         }
 
         /// <remarks>
-        /// Slots taken and filled by Interlocked, not a concurrent bag nor a stack under a lock. A bag keeps a list per
-        /// thread and is at its best when the same thread puts things in and takes them out; here one thread always puts
-        /// and another always takes, so every take was a steal from another thread's list - which locks anyway, and
-        /// allocates on the way. And of the stack's lock, every frame of 1000 streams waited on the others'.
+        /// Slots taken and filled with Interlocked operations, not a concurrent bag or a stack under a lock. A bag keeps a
+        /// list per thread and is at its best when the same thread puts things in and takes them out; here one thread
+        /// always puts and another always takes, so every take was a steal from another thread's list - which locks
+        /// anyway, and allocates on the way. And with a stack under a lock, every frame of 1000 streams waited on the others.
         /// </remarks>
         private static readonly RtpPackets[] Spare = new RtpPackets[MOST_SPARE];
 
-        // the packets a frame's lists have room for at first: of a key frame of 90 KB, of 1400 bytes a packet. Of lists grown
-        //  only of what each held, the pool's many grew of their first key frame each, long after the stream started
+        // How many packets a frame's lists have room for at first: a 90 KB key frame at 1400 bytes a packet. When the lists
+        //  grew only to what each held, each of the many in the pool grew on its first key frame, long after the stream started
         private const int TYPICAL_PACKETS = 64;
 
         /// <summary>
         /// How many are kept for reuse. A burst must not leave a pool the size of the burst behind
         /// it; past this they are simply made and dropped, as they all were before.
         /// </summary>
-        // of 1000 streams fed at one wake-up of a timer, a frame of each out at once: of 64, the rest made and dropped of each.
-        //  Of 1024, of 1000 streams whose clients were behind, frames of a few each were out at once, and of each time they
-        //  caught up the rest were dropped, made again of the next - 3.5 MB/s. Of a frame's lists of 64 packets, 1.5 KB each:
-        //  of all of them spare, 6 MB
+        // With 1000 streams fed on one timer wake-up, a frame of each is out at once: with 64, the rest were allocated and
+        //  dropped every time. With 1024, and 1000 streams whose clients were behind, a few frames of each were out at once;
+        //  each time the clients caught up the excess was dropped and allocated again for the next frames - 3.5 MB/s. A
+        //  frame's lists, sized for 64 packets, take about 1.5 KB; with all 4096 spare, 6 MB
         private const int MOST_SPARE = 4096;
 
         private readonly List<byte[]> _rented = new List<byte[]>(TYPICAL_PACKETS);
@@ -232,7 +236,7 @@ namespace SharpRTSPServer
         /// </summary>
         public static RtpPackets Take()
         {
-            // from a slot of this thread's on, so threads taking at once take of different slots
+            // start at a slot chosen by this thread's ID, so threads taking at the same time use different slots
             for (int i = 0, at = Environment.CurrentManagedThreadId; i < Spare.Length; i++, at++)
             {
                 ref RtpPackets slot = ref Spare[at % Spare.Length];

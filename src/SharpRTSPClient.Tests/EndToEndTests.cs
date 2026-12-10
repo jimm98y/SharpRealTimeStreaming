@@ -105,15 +105,6 @@ namespace SharpRTSPClient.Tests
         }
 
         /// <summary>
-        /// A client left as it comes does not write a log line for every packet it receives.
-        /// </summary>
-        /// <remarks>
-        /// The payload parsers report every NAL they see at trace level, and the sink is reached
-        /// before anyone has said they want it - so with trace on by default, receiving a stream
-        /// wrote a line per packet and formatted a string to do it. This is the direct form of what
-        /// <see cref="ClientAllocationTests"/> can only see as a number.
-        /// </remarks>
-        /// <summary>
         /// An <see cref="ILog"/> that counts trace lines and keeps the default enablement.
         /// </summary>
         /// <remarks>
@@ -140,6 +131,15 @@ namespace SharpRTSPClient.Tests
             public bool IsTraceEnabled { get; set; } = false;
         }
 
+        /// <summary>
+        /// A client left as it comes does not write a log line for every packet it receives.
+        /// </summary>
+        /// <remarks>
+        /// The payload parsers report every NAL they see at trace level, and the sink is reached
+        /// before anyone has said they want it - so with trace on by default, receiving a stream
+        /// wrote a line per packet and formatted a string to do it. This is the direct form of what
+        /// <see cref="ClientAllocationTests"/> can only see as a number.
+        /// </remarks>
         [TestMethod]
         public void ReceivingDoesNotWriteALineForEveryPacket()
         {

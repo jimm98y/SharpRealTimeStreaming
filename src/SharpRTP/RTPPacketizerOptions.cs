@@ -23,23 +23,24 @@
 namespace SharpRTP
 {
     /// <summary>
-    /// How a packetizer sends, beyond what its payload format says: of <see cref="RTPPayloadFormats.CreatePacketizer"/>,
-    /// of none, the defaults.
+    /// How a packetizer sends, beyond what its payload format specifies: passed to
+    /// <see cref="RTPPayloadFormats.CreatePacketizer"/>; when none is given, the defaults apply.
     /// </summary>
     public sealed class RTPPacketizerOptions
     {
         /// <summary>
-        /// Of mpeg4-generic, the access units of each packet (RFC 3640 3.2.1), 1 by default. Of more, those given are held
-        /// until as many, then sent as one packet of the first's timestamp - as many as fit in each, of the writer's
-        /// payload: fewer packets, the earlier units later by those waited for, of two of AAC of 1024 samples at 44.1 kHz,
-        /// 23 ms. Those held are written of the writer of the call that completes them.
+        /// For mpeg4-generic, the number of access units in each packet (RFC 3640 3.2.1), 1 by default. With more, the
+        /// units are held until that many have arrived, then sent with the first one's timestamp, as many in each packet
+        /// as fit in the writer's payload: fewer packets, but the earlier units are delayed by those waited for - with two
+        /// AAC units of 1024 samples at 44.1 kHz, by 23 ms. The held units are written to the writer passed to the call
+        /// that completes them.
         /// </summary>
         public int FramesPerPacket { get; set; } = 1;
 
         /// <summary>
-        /// Of mpeg4-generic of <see cref="FramesPerPacket"/> of more than 1: before each access unit its own AU-headers-length
-        /// and AU header, not one AU header section of them all before them - not of RFC 3640, of receivers that read one AU
-        /// header of a section; SharpRTP's depacketizer reads both.
+        /// For mpeg4-generic with <see cref="FramesPerPacket"/> above 1: write each access unit's own AU-headers-length
+        /// and AU header before it, instead of one AU header section for all of them up front. This is not part of
+        /// RFC 3640; it is for receivers that read only one AU header per section. SharpRTP's depacketizer reads both.
         /// </summary>
         public bool HeaderBeforeEachFrame { get; set; }
     }
