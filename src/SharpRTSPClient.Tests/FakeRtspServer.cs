@@ -91,6 +91,15 @@ namespace SharpRTSPClient.Tests
         /// </summary>
         public IReadOnlyList<(byte Channel, byte[] Packet)> RtpAfterPlay { get; set; }
 
+        /// <summary>
+        /// Answer a nonce this server did not hand out with a plain 401 rather than a stale one, as many
+        /// cameras do once a connection is gone: they keep no record of the nonces of earlier connections.
+        /// </summary>
+        public bool RefuseUnknownNonce { get; set; }
+
+        /// <summary>Answer OPTIONS without asking for credentials, as many cameras do.</summary>
+        public bool OptionsWithoutAuthentication { get; set; }
+
         /// <summary>Refuse every answer, and never call it stale - what a wrong password looks like.</summary>
         public bool AlwaysRefuse { get; set; }
 
@@ -215,7 +224,7 @@ namespace SharpRTSPClient.Tests
                 return true;
             }
 
-            if (RequireAuthentication)
+            if (RequireAuthentication && !(OptionsWithoutAuthentication && method == "OPTIONS"))
             {
                 string authorization = Match(request, @"Authorization:\s*(.+)");
 
@@ -236,7 +245,7 @@ namespace SharpRTSPClient.Tests
                 {
                     // the password was right, the nonce simply outlived the session
                     Interlocked.Increment(ref _staleChallenges);
-                    SendUnauthorized(stream, cseq, stale: true);
+                    SendUnauthorized(stream, cseq, stale: !RefuseUnknownNonce);
                     return true;
                 }
             }
