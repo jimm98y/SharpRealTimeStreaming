@@ -278,6 +278,11 @@ internal class RTSPServerWorker : BackgroundService
         if (mediaFiles == null)
             return Task.CompletedTask;
 
+        // the spare buffers of the packets kept of each size, before any stream is fed; of none set, the library's 16384.
+        //  Of many streams of one file looped in step, their keyframes kept and let go of together, more (RtpPackets.PooledBuffersPerSize)
+        if (int.TryParse(_configuration["RTSPServerApp:PooledBuffersPerSize"], out int pooledBuffersPerSize) && pooledBuffersPerSize > 0)
+            RtpPackets.PooledBuffersPerSize = pooledBuffersPerSize;
+
         _server = new RTSPServer(port, ReadUsers(_configuration, "RTSPServerApp:Users"), _loggerFactory);
         _server.AuthenticationScheme = ReadAuthenticationScheme(_configuration["RTSPServerApp:AllowBasicAuthentication"]);
         // of none set, the library's default (RTSPServer.DEFAULT_MAX_CONNECTIONS, 100); of 0, no limit

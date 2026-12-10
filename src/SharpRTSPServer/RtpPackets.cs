@@ -62,12 +62,50 @@ namespace SharpRTSPServer
         /// and all fed at one wake-up of a timer, it still ran dry and allocated 1.6 MB a second; the
         /// buffers are made only as they are needed, so a small server keeps no more than it lends.
         /// </remarks>
-        private static readonly ArrayPool<byte> Buffers = ArrayPool<byte>.Create(MOST_BYTES, MOST_BUFFERS_OF_A_SIZE);
+        private static ArrayPool<byte> Buffers = ArrayPool<byte>.Create(MOST_BYTES, DEFAULT_BUFFERS_OF_A_SIZE);
 
         /// <summary>The largest packet worth pooling. RTP over a sane network is nowhere near this.</summary>
         private const int MOST_BYTES = 1024 * 1024;
 
-        private const int MOST_BUFFERS_OF_A_SIZE = 16384;
+        private const int DEFAULT_BUFFERS_OF_A_SIZE = 16384;
+
+        private static int _buffersOfASize = DEFAULT_BUFFERS_OF_A_SIZE;
+
+        /// <summary>
+        /// How many spare buffers of each size the packets of every stream are pooled of; 16384 unless set.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The buffers lent out are not limited by this, only the spare ones kept: past it, a buffer given back is let go
+        /// to the GC, and one asked for once none is spare is made. So the number lent out may swing by this much and
+        /// nothing be made nor dropped of it - a server whose streams' frames out at once, and the keyframes they keep for
+        /// clients joining, rise and fall by more than this makes and drops the difference each time. Once none of a
+        /// packet's size is spare, one of the next size up is lent if one is, and kept of that size as it is given back:
+        /// so of packets of one size, the swing taken is up to twice this, half of it of buffers twice as long. Of streams fed in
+        /// step - many of one file, looped at once - their keyframes are kept and let go of together: of 1000 of them, a
+        /// swing of some 30000 buffers of 2 KB, and the server made 3 to 7 MB each minute.
+        /// </para>
+        /// <para>
+        /// The buffers are made only as they are needed and kept once given back, up to this many of each size, for the
+        /// life of the process: of a larger number, the memory of the largest swing stays. Set it before the first
+        /// stream is fed; set later, the spare buffers kept until then are let go, and those lent out are kept of the new
+        /// pool as they are given back.
+        /// </para>
+        /// </remarks>
+        public static int PooledBuffersPerSize
+        {
+            get => Volatile.Read(ref _buffersOfASize);
+            set
+            {
+                if (value < 1)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(value), value, "A pool keeps at least one buffer of a size.");
+                }
+
+                Volatile.Write(ref Buffers, ArrayPool<byte>.Create(MOST_BYTES, value));
+                Volatile.Write(ref _buffersOfASize, value);
+            }
+        }
 
         /// <remarks>
         /// Slots taken and filled by Interlocked, not a concurrent bag nor a stack under a lock. A bag keeps a list per
